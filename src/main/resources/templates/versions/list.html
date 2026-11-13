@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" 
+      th:replace="~{fragments/layout :: layout('Gestion des Versions', ~{::content}, null, null)}">
+<head>
+    <title>Ignoré par le layout</title>
+</head>
+<body>
+    <div th:fragment="content">
+
+        <div th:replace="~{versions/fragments/header :: header}"></div>
+
+        <div th:replace="~{versions/fragments/table :: table(${versions})}"></div>
+
+        <div th:replace="~{versions/fragments/create-modal :: createModal(${newVersion})}"></div>
+
+        <div th:replace="~{versions/fragments/duplicate-modal :: duplicateModal}"></div>
+
+        <div th:replace="~{versions/fragments/edit-modal :: editModal}"></div>
+
+        <script>
+            (function () {
+                function bind() {
+                    var dupButtons = document.querySelectorAll('.btn-duplicate');
+                    for (var i = 0; i < dupButtons.length; i++) {
+                        dupButtons[i].addEventListener('click', function () {
+                            var code = this.getAttribute('data-code');
+                            document.getElementById('duplicateCode').value = code || '';
+                            document.getElementById('duplicateSourceLabel').textContent = code || '-';
+                            document.getElementById('duplicateNewCode').value = '';
+                            document.getElementById('duplicateModal').classList.remove('hidden');
+                        });
+                    }
+
+                    var editButtons = document.querySelectorAll('.btn-edit');
+                    for (var j = 0; j < editButtons.length; j++) {
+                        editButtons[j].addEventListener('click', function () {
+                            document.getElementById('editId').value = this.getAttribute('data-id');
+                            document.getElementById('editVersionCode').value = this.getAttribute('data-versioncode');
+                            document.getElementById('editCssNodeCode').value = this.getAttribute('data-css') || '';
+                            document.getElementById('editJsNodeCode').value = this.getAttribute('data-js') || '';
+                            document.getElementById('editFragmentsNodeCode').value = this.getAttribute('data-fragments') || '';
+                            document.getElementById('editPluginsNodeCode').value = this.getAttribute('data-plugins') || '';
+                            document.getElementById('editImagesNodeCode').value = this.getAttribute('data-images') || '';
+                            document.getElementById('editIconsNodeCode').value = this.getAttribute('data-icons') || '';
+                            document.getElementById('editModal').classList.remove('hidden');
+                        });
+                    }
+
+                    var openCreate = document.getElementById('btnOpenCreate');
+                    if (openCreate) openCreate.addEventListener('click', function () {
+                        document.getElementById('createModal').classList.remove('hidden');
+                    });
+                    var closeCreate = document.getElementById('btnCloseCreate');
+                    if (closeCreate) closeCreate.addEventListener('click', function () {
+                        document.getElementById('createModal').classList.add('hidden');
+                    });
+                    var closeDup = document.getElementById('btnCloseDuplicate');
+                    if (closeDup) closeDup.addEventListener('click', function () {
+                        document.getElementById('duplicateModal').classList.add('hidden');
+                    });
+                    var closeEdit = document.getElementById('btnCloseEdit');
+                    if (closeEdit) closeEdit.addEventListener('click', function () {
+                        document.getElementById('editModal').classList.add('hidden');
+                    });
+                    var submitDup = document.getElementById('btnSubmitDuplicate');
+                    if (submitDup) submitDup.addEventListener('click', function () {
+                        var code = document.getElementById('duplicateCode').value;
+                        var newCode = document.getElementById('duplicateNewCode').value;
+                        if (!code) { alert('Code source manquant.'); return; }
+                        if (!newCode || !newCode.trim()) { alert('Saisissez un nouveau code.'); return; }
+                        window.location.href = '/admin/versions/duplicate-version?code='
+                            + encodeURIComponent(code)
+                            + '&newCode='
+                            + encodeURIComponent(newCode);
+                    });
+                }
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', bind);
+                } else {
+                    bind();
+                }
+            })();
+        </script>
+
+    </div>
+</body>
+</html>

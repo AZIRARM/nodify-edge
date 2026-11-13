@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" 
+      th:replace="~{fragments/layout :: layout('Statistiques', ~{::content}, null, null)}">
+<head>
+    <title>Ignoré par le layout</title>
+</head>
+<body>
+    <div th:fragment="content">
+
+        <div class="mb-8">
+            <h2 class="text-2xl font-extrabold text-white tracking-tight" th:text="#{stats.title}">Statistiques d'accès aux assets</h2>
+            <p class="text-sm text-slate-400 mt-1" th:text="#{stats.subtitle}">Suivi des appels aux ressources, répartition navigateur / mobile, versions et référents.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <p class="text-xs font-semibold uppercase text-slate-400" th:text="#{stats.total.requests}">Total requêtes</p>
+                <p class="text-3xl font-extrabold text-white mt-2" th:text="${stats.totalRequests}">0</p>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <p class="text-xs font-semibold uppercase text-slate-400" th:text="#{stats.total.bandwidth}">Bande passante</p>
+                <p class="text-3xl font-extrabold text-white mt-2" th:text="${stats.totalBandwidthFormatted}">0 KB</p>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <p class="text-xs font-semibold uppercase text-slate-400" th:text="#{stats.active.versions}">Versions actives</p>
+                <p class="text-3xl font-extrabold text-white mt-2" th:text="${stats.activeVersionsCount}">0</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <h3 class="text-sm font-bold text-white mb-4" th:text="#{stats.last24h}">Dernières 24h</h3>
+                <p class="text-slate-300 text-sm">Requêtes : <span class="text-white font-semibold" th:text="${requests24h}">0</span></p>
+                <p class="text-slate-300 text-sm mt-1">Volume : <span class="text-white font-semibold" th:text="${bytes24h} + ' octets'">0</span></p>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <h3 class="text-sm font-bold text-white mb-4" th:text="#{stats.last7d}">Derniers 7 jours</h3>
+                <p class="text-slate-300 text-sm">Requêtes : <span class="text-white font-semibold" th:text="${requests7d}">0</span></p>
+                <p class="text-slate-300 text-sm mt-1">Volume : <span class="text-white font-semibold" th:text="${bytes7d} + ' octets'">0</span></p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <h3 class="text-sm font-bold text-white mb-4" th:text="#{stats.by.client}">Répartition par type de client</h3>
+                <table class="w-full text-left text-sm">
+                    <tbody class="divide-y divide-slate-800/60">
+                        <tr th:each="entry : ${clientCounts}">
+                            <td class="py-2 text-slate-300" th:text="${entry.key}">BROWSER</td>
+                            <td class="py-2 text-right text-white font-semibold" th:text="${entry.value}">0</td>
+                        </tr>
+                        <tr th:if="${#maps.isEmpty(clientCounts)}">
+                            <td class="py-2 text-slate-500" colspan="2" th:text="#{stats.empty}">Aucune donnée</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <h3 class="text-sm font-bold text-white mb-4" th:text="#{stats.by.version}">Répartition par version</h3>
+                <table class="w-full text-left text-sm">
+                    <tbody class="divide-y divide-slate-800/60">
+                        <tr th:each="entry : ${versionCounts}">
+                            <td class="py-2 text-slate-300" th:text="${entry.key}">v1.0.0</td>
+                            <td class="py-2 text-right text-white font-semibold" th:text="${entry.value}">0</td>
+                        </tr>
+                        <tr th:if="${#maps.isEmpty(versionCounts)}">
+                            <td class="py-2 text-slate-500" colspan="2" th:text="#{stats.empty}">Aucune donnée</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <h3 class="text-sm font-bold text-white mb-4" th:text="#{stats.top.assets}">Top 10 assets</h3>
+                <table class="w-full text-left text-sm">
+                    <tbody class="divide-y divide-slate-800/60">
+                        <tr th:each="entry : ${topAssets}">
+                            <td class="py-2 text-slate-300 break-all" th:text="${entry.key}">/path</td>
+                            <td class="py-2 text-right text-white font-semibold" th:text="${entry.value}">0</td>
+                        </tr>
+                        <tr th:if="${#maps.isEmpty(topAssets)}">
+                            <td class="py-2 text-slate-500" colspan="2" th:text="#{stats.empty}">Aucune donnée</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+                <h3 class="text-sm font-bold text-white mb-4" th:text="#{stats.top.referers}">Top 10 référents</h3>
+                <table class="w-full text-left text-sm">
+                    <tbody class="divide-y divide-slate-800/60">
+                        <tr th:each="entry : ${topReferers}">
+                            <td class="py-2 text-slate-300 break-all" th:text="${entry.key}">-</td>
+                            <td class="py-2 text-right text-white font-semibold" th:text="${entry.value}">0</td>
+                        </tr>
+                        <tr th:if="${#maps.isEmpty(topReferers)}">
+                            <td class="py-2 text-slate-500" colspan="2" th:text="#{stats.empty}">Aucune donnée</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl shadow-xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-800">
+                <h3 class="text-sm font-bold text-white" th:text="#{stats.recent}">50 derniers appels</h3>
+            </div>
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-slate-800/60 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                        <th class="py-3 px-4" th:text="#{stats.col.date}">Date</th>
+                        <th class="py-3 px-4" th:text="#{stats.col.version}">Version</th>
+                        <th class="py-3 px-4" th:text="#{stats.col.path}">Chemin</th>
+                        <th class="py-3 px-4" th:text="#{stats.col.client}">Client</th>
+                        <th class="py-3 px-4" th:text="#{stats.col.size}">Taille</th>
+                        <th class="py-3 px-4" th:text="#{stats.col.ip}">IP</th>
+                        <th class="py-3 px-4" th:text="#{stats.col.referer}">Référent</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/60 text-xs">
+                    <tr th:each="log : ${recentLogs}" class="hover:bg-slate-800/40 transition-colors">
+                        <td class="py-2 px-4 text-slate-300" th:text="${#temporals.format(log.createdAt, 'dd-MM-yyyy HH:mm:ss')}">-</td>
+                        <td class="py-2 px-4 text-white font-semibold" th:text="${log.versionCode}">-</td>
+                        <td class="py-2 px-4 text-slate-300 break-all" th:text="${log.assetPath}">-</td>
+                        <td class="py-2 px-4">
+                            <span th:text="${log.clientType}"
+                                  th:classappend="${log.clientType == 'BROWSER'} ? 'bg-sky-500/10 text-sky-400 border-sky-500/20' : (${log.clientType == 'MOBILE'} ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : (${log.clientType == 'BOT'} ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : 'bg-slate-500/10 text-slate-400 border-slate-500/20'))"
+                                  class="px-2 py-0.5 text-xs font-medium rounded-full border">
+                                BROWSER
+                            </span>
+                        </td>
+                        <td class="py-2 px-4 text-slate-300" th:text="${log.fileSize} + ' o'">0</td>
+                        <td class="py-2 px-4 text-slate-400" th:text="${log.clientIp}">-</td>
+                        <td class="py-2 px-4 text-slate-500 break-all" th:text="${log.referer}">-</td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(recentLogs)}">
+                        <td class="py-4 px-4 text-slate-500" colspan="7" th:text="#{stats.empty}">Aucune donnée</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+    </div>
+</body>
+</html>

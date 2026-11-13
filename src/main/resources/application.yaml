@@ -1,0 +1,49 @@
+server:
+  port: 7080
+
+spring:
+  application:
+    name: edge
+
+  # Configuration de la base de données PostgreSQL
+  datasource:
+    url: jdbc:postgresql://localhost:5433/b0zg001?currentSchema=edge
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+
+  # Configuration JPA / Hibernate
+  jpa:
+    hibernate:
+      ddl-auto: update # Crée ou met à jour les tables automatiquement au démarrage
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  messages:
+    basename: i18n/messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+
+  web:
+    locale: fr
+    locale-resolver: fixed
+
+  # Configuration de Thymeleaf (Admin)
+  thymeleaf:
+    cache: false # Désactivé pour le dev (les modifs HTML s'appliquent sans redémarrer)
+
+nodify:
+  url: "http://localhost:9080"
+  auth-token: ""
+  
+# Niveaux de logs pour le debugging
+logging:
+  level:
+    com.nodify.edge: DEBUG
+    org.springframework.web: INFO
+    org.hibernate.SQL: ERROR
+
+      

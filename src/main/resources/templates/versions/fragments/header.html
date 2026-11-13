@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+    <div th:fragment="header" class="flex justify-between items-center mb-8">
+        <div>
+            <h2 class="text-2xl font-extrabold text-white tracking-tight" th:text="#{versions.title}">Versions de Configuration</h2>
+            <p class="text-sm text-slate-400 mt-1" th:text="#{versions.subtitle}">Gère les versions d'assets synchronisées depuis Nodify et stockées en BDD.</p>
+        </div>
+        <button type="button" id="btnOpenCreate" class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-4 py-2.5 rounded-lg shadow-lg transition duration-150 ease-in-out flex items-center space-x-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            <span th:text="#{btn.new.version}">Nouvelle Version</span>
+        </button>
+    </div>
+</body>
+</html>

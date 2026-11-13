@@ -1,0 +1,4 @@
+/* Styles personnalisés additionnels si besoin au-dessus de Tailwind */
+body {
+    color-scheme: dark;
+}

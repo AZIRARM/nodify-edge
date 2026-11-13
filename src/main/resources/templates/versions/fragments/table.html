@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+    <div th:fragment="table(versions)" class="bg-slate-900 border border-slate-800 rounded-xl shadow-xl overflow-hidden">
+        <table class="w-full text-left border-collapse">
+            <thead>
+                <tr class="bg-slate-800/60 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                    <th class="py-3.5 px-6" th:text="#{table.version.code}">Version Code</th>
+                    <th class="py-3.5 px-6" th:text="#{table.status}">Statut</th>
+                    <th class="py-3.5 px-6" th:text="#{table.nodes}">Nœuds Liés (CSS / JS / Images)</th>
+                    <th class="py-3.5 px-6" th:text="#{table.last.sync}">Dernière Synchro</th>
+                    <th class="py-3.5 px-6 text-right" th:text="#{table.actions}">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/60 text-sm">
+                <tr th:each="ver : ${versions}" class="hover:bg-slate-800/40 transition-colors">
+                    <td class="py-4 px-6 font-semibold text-white" th:text="${ver.versionCode}">v1.0.0</td>
+                    <td class="py-4 px-6">
+                        <span th:text="${ver.status}" 
+                              th:classappend="${ver.status == 'ACTIVE'} ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20'"
+                              class="px-2.5 py-1 text-xs font-medium rounded-full border">
+                            ACTIVE
+                        </span>
+                    </td>
+                    <td class="py-4 px-6 text-xs text-slate-400 space-y-0.5">
+                        <div>CSS: <span class="text-slate-200" th:text="${ver.cssNodeCode ?: 'N/A'}"></span></div>
+                        <div>JS: <span class="text-slate-200" th:text="${ver.jsNodeCode ?: 'N/A'}"></span></div>
+                        <div>Plugins: <span class="text-slate-200" th:text="${ver.pluginsNodeCode ?: 'N/A'}"></span></div>
+                        <div>Fragments: <span class="text-slate-200" th:text="${ver.fragmentsNodeCode ?: 'N/A'}"></span></div>
+                        <div>Médias: <span class="text-slate-200" th:text="${ver.imagesNodeCode ?: 'N/A'}"></span></div>
+                    </td>
+                    <td class="py-4 px-6 text-xs text-slate-400" th:text="${ver.lastSyncedAt != null ? #temporals.format(ver.lastSyncedAt, 'dd-MM-yyyy HH:mm') : 'Jamais'}">05-11-2026 10:00</td>
+                    <td class="py-4 px-6 text-right space-x-3 whitespace-nowrap">
+                        <form th:action="@{/admin/versions/{id}/sync(id=${ver.id})}" method="post" class="inline">
+                            <button type="submit" class="text-indigo-400 hover:text-indigo-300 font-medium text-xs" th:text="#{btn.sync}">Sync</button>
+                        </form>
+                        <form th:if="${ver.status != 'ACTIVE'}" th:action="@{/admin/versions/{id}/publish(id=${ver.id})}" method="post" class="inline">
+                            <button type="submit" class="text-emerald-400 hover:text-emerald-300 font-medium text-xs" th:text="#{btn.publish}">Publier</button>
+                        </form>
+                        <button type="button"
+                                th:attr="data-id=${ver.id}, data-versioncode=${ver.versionCode}, data-css=${ver.cssNodeCode}, data-js=${ver.jsNodeCode}, data-fragments=${ver.fragmentsNodeCode}, data-plugins=${ver.pluginsNodeCode}, data-images=${ver.imagesNodeCode}, data-icons=${ver.iconsNodeCode}"
+                                class="btn-edit text-sky-400 hover:text-sky-300 font-medium text-xs"
+                                th:text="#{btn.edit}">Modifier</button>
+                        <button type="button"
+                                th:attr="data-code=${ver.versionCode}"
+                                class="btn-duplicate text-slate-400 hover:text-white font-medium text-xs"
+                                th:text="#{btn.duplicate}">Dupliquer</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</body>
+</html>

@@ -1,6 +1,5 @@
 package com.nodify.edge.models;
 
-
 import java.io.Serializable;
 import java.util.UUID;
 
@@ -24,9 +23,9 @@ public class ContentNode implements Serializable, Cloneable {
 
     private String content;
 
+    private String payload;
 
     private ContentFile file;
-
 
     private Long creationDate;
     private Long modificationDate;

@@ -1,15 +1,27 @@
 package com.nodify.edge.models;
 
-import jakarta.persistence.*;
-import lombok.*;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
 
-import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.Map;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "app_versions", indexes = {
@@ -26,35 +38,34 @@ public class AppVersion {
     private Long id;
 
     @Column(nullable = false, unique = true, length = 100)
-    private String versionCode; // Ex: v1.2.0, staging-rc1
+    private String versionCode;
+
+    // Nodify content code used to fetch the JSON configuration from Nodify API
+    @Column(length = 150)
+    private String contentCode;
 
     @Column(nullable = false, length = 50)
     @Builder.Default
-    private String status = "DRAFT"; // DRAFT, ACTIVE, DEPRECATED
+    private String status = "DRAFT";
 
-    // Les codes-nœuds Nodify pointant vers les contenus distants
-    @Column(length = 255)
-    private String cssNodeCode;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    @Builder.Default
+    private Map<String, List<String>> assetCodes = new HashMap<>();
 
-    @Column(length = 255)
-    private String jsNodeCode;
-
-    @Column(length = 255)
-    private String fragmentsNodeCode;
-
-    @Column(length = 255)
-    private String pluginsNodeCode;
+    @Column(name = "exposed", nullable = false)
+    @ColumnDefault("false")
+    private boolean exposed = false;
 
     @Column(length = 255)
-    private String imagesNodeCode;
+    private String exposureDomain;
 
-    @Column(length = 255)
-    private String iconsNodeCode;
+    @Column(length = 50)
+    private String securityType;
 
-    /**
-     * Variables d'environnement de la version stockées nativement 
-     * en format JSONB dans PostgreSQL pour un accès ultra-rapide et modifiable.
-     */
+    @Column(length = 500)
+    private String securityConfig;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     @Builder.Default

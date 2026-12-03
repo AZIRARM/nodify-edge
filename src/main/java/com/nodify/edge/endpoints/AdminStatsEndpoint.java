@@ -15,11 +15,13 @@ import com.nodify.edge.models.GlobalStatsDto;
 import com.nodify.edge.repositories.AppVersionRepository;
 import com.nodify.edge.repositories.AssetAccessLogRepository;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import lombok.RequiredArgsConstructor;
 
 @Controller
 @RequestMapping("/admin/stats")
 @RequiredArgsConstructor
+@Hidden
 public class AdminStatsEndpoint {
 
     private final AssetAccessLogRepository accessLogRepository;
@@ -48,6 +50,8 @@ public class AdminStatsEndpoint {
         model.addAttribute("topReferers", toMap(accessLogRepository.topReferers(PageRequest.of(0, 10))));
 
         model.addAttribute("recentLogs", accessLogRepository.findTop50ByOrderByCreatedAtDesc());
+
+        model.addAttribute("activeTab", "stats");
 
         return "stats/dashboard";
     }

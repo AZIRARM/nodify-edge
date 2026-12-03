@@ -2,172 +2,479 @@ package com.nodify.edge.handlers;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.util.Base64;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.reactive.function.client.WebClient;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nodify.edge.client.NodifyClient;
 import com.nodify.edge.models.AppVersion;
 import com.nodify.edge.models.AssetCache;
-import com.nodify.edge.models.ContentNode;
-import com.nodify.edge.models.ContentTypeEnum;
 import com.nodify.edge.repositories.AppVersionRepository;
 import com.nodify.edge.repositories.AssetCacheRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import okhttp3.Headers;
+import okhttp3.MediaType;
+import okhttp3.ResponseBody;
+import retrofit2.Call;
+import retrofit2.Response;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AssetSyncHandler {
 
+    // Binary asset categories fetched via /contents/code/{code}/file
+    private static final Set<String> BINARY_TYPES = Set.of(
+            "media", "medias", "image", "images", "picture", "pictures",
+            "son", "audio", "sound", "font", "fonts", "file", "files", "video", "videos"
+    );
+
+    private static final Pattern FILENAME_PATTERN =
+            Pattern.compile("filename\\*?=(?:UTF-8''|\"?)([^\";]+)", Pattern.CASE_INSENSITIVE);
+
     private final AppVersionRepository versionRepository;
     private final AssetCacheRepository assetCacheRepository;
-    private final WebClient nodifyWebClient;
+    private final NodifyClient nodifyClient;
+    private final TraefikConfigHandler traefikConfigHandler;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Autowired
+    @Lazy
+    private AssetSyncHandler self;
 
     @Transactional
     public AppVersion saveAndSyncVersion(AppVersion version) {
+        log.info("Saving and syncing new version on creation: code={} contentCode={}",
+                version.getVersionCode(), version.getContentCode());
         AppVersion savedVersion = versionRepository.save(version);
-        downloadAndCacheAssetsAsync(savedVersion.getId());
-        return savedVersion;
+        fetchConfigFromNodify(savedVersion);
+        AppVersion updatedVersion = versionRepository.save(savedVersion);
+        downloadAndCacheAssets(updatedVersion);
+        return updatedVersion;
+    }
+
+    @Transactional
+    public AppVersion updateAndSyncVersion(AppVersion updatedInput) {
+        log.info("Updating and syncing version id={} code={}",
+                updatedInput.getId(), updatedInput.getVersionCode());
+        AppVersion existing = versionRepository.findById(updatedInput.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Version not found: " + updatedInput.getId()));
+
+        if (!existing.getVersionCode().equals(updatedInput.getVersionCode())
+                && versionRepository.existsByVersionCode(updatedInput.getVersionCode())) {
+            throw new IllegalArgumentException("Version code already in use: " + updatedInput.getVersionCode());
+        }
+
+        String oldVersionCode = existing.getVersionCode();
+        existing.setVersionCode(updatedInput.getVersionCode());
+        existing.setContentCode(updatedInput.getContentCode());
+
+        if (!oldVersionCode.equals(existing.getVersionCode())) {
+            log.info("Version code changed from {} to {}, purging old cached assets",
+                    oldVersionCode, existing.getVersionCode());
+            assetCacheRepository.deleteByVersionCode(oldVersionCode);
+        }
+
+        fetchConfigFromNodify(existing);
+        AppVersion saved = versionRepository.save(existing);
+        downloadAndCacheAssets(saved);
+        return saved;
+    }
+
+    @Transactional
+    public void deleteVersion(Long id) {
+        AppVersion version = versionRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Version not found: " + id));
+        log.info("Deleting version id={} code={}", version.getId(), version.getVersionCode());
+        assetCacheRepository.deleteByVersionCode(version.getVersionCode());
+        versionRepository.delete(version);
+        triggerTraefikUpdateSafely(version.getVersionCode());
+    }
+
+    public void fetchConfigFromNodify(AppVersion version) {
+        String codeToFetch = (version.getContentCode() != null && !version.getContentCode().isBlank())
+                ? version.getContentCode().trim()
+                : version.getVersionCode();
+
+        if (codeToFetch == null || codeToFetch.isBlank()) {
+            log.warn("No content code provided for version {}", version.getVersionCode());
+            return;
+        }
+
+        try {
+            // Fetch main configuration with payloadOnly=true
+            Call<ResponseBody> call = nodifyClient.getContentPayload(codeToFetch, true, "NodifyEdge/1.0");
+            log.info("Requesting config payload: url={} payloadOnly=true version={}",
+                    call.request().url(), version.getVersionCode());
+            Response<ResponseBody> response = call.execute();
+
+            if (!response.isSuccessful() || response.body() == null) {
+                String errBody = response.errorBody() != null ? response.errorBody().string() : "";
+                log.warn("Unable to fetch config payload '{}' from Nodify API: url={} status={} headers={} body={}",
+                        codeToFetch, call.request().url(), response.code(), response.headers(), errBody);
+                return;
+            }
+
+            String rawBody;
+            try (ResponseBody body = response.body()) {
+                rawBody = body.string();
+            }
+
+            JsonNode root = extractPayloadNode(parseJsonOrTextNode(rawBody));
+            if (root.isTextual()) {
+                root = parseJsonOrTextNode(root.asText());
+            }
+
+            JsonNode assetsNode = root.has("assetCodes") && root.get("assetCodes").isObject()
+                    ? root.get("assetCodes")
+                    : root;
+
+            Map<String, List<String>> parsedAssetCodes = new LinkedHashMap<>();
+            if (assetsNode.isObject()) {
+                assetsNode.fields().forEachRemaining(entry -> {
+                    if (entry.getValue().isArray()) {
+                        List<String> codes = new ArrayList<>();
+                        entry.getValue().forEach(item -> {
+                            if (item.isTextual()) {
+                                codes.add(item.asText());
+                            }
+                        });
+                        if (!codes.isEmpty()) {
+                            parsedAssetCodes.put(entry.getKey(), codes);
+                        }
+                    }
+                });
+            }
+
+            log.info("Parsed asset categories for version {}: {}",
+                    version.getVersionCode(), parsedAssetCodes.keySet());
+            parsedAssetCodes.forEach((k, v) ->
+                    log.info("  category='{}' count={} codes={}", k, v.size(), v));
+
+            if (!parsedAssetCodes.isEmpty()) {
+                version.setAssetCodes(parsedAssetCodes);
+            }
+        } catch (Exception e) {
+            log.error("Failed to fetch configuration from Nodify API for code '{}': {}",
+                    codeToFetch, e.getMessage(), e);
+        }
     }
 
     @Transactional
     public AppVersion duplicateVersion(String sourceCode, String newCode) {
-        log.info("Début duplication : source={} cible={}", sourceCode, newCode);
-
+        log.info("Duplicating version: source={} target={}", sourceCode, newCode);
         AppVersion source = versionRepository.findByVersionCode(sourceCode)
-                .orElseThrow(() -> new IllegalArgumentException("Version source introuvable : " + sourceCode));
+                .orElseThrow(() -> new IllegalArgumentException("Source version not found: " + sourceCode));
 
         if (versionRepository.existsByVersionCode(newCode)) {
-            throw new IllegalArgumentException("La version cible existe déjà : " + newCode);
+            throw new IllegalArgumentException("Target version already exists: " + newCode);
         }
+
+        Map<String, List<String>> sourceCodes = source.getAssetCodes();
+        Map<String, List<String>> clonedCodes = sourceCodes != null ? new HashMap<>(sourceCodes) : new HashMap<>();
 
         AppVersion clone = AppVersion.builder()
                 .versionCode(newCode)
+                .contentCode(source.getContentCode())
                 .status("DRAFT")
-                .cssNodeCode(source.getCssNodeCode())
-                .jsNodeCode(source.getJsNodeCode())
-                .fragmentsNodeCode(source.getFragmentsNodeCode())
-                .pluginsNodeCode(source.getPluginsNodeCode())
-                .imagesNodeCode(source.getImagesNodeCode())
-                .iconsNodeCode(source.getIconsNodeCode())
-                .envVars(source.getEnvVars() != null ? new HashMap<>(source.getEnvVars()) : new HashMap<>())
+                .assetCodes(clonedCodes)
+                .exposed(false)
                 .build();
 
         AppVersion savedClone = versionRepository.save(clone);
-        log.info("Version clonée en BDD : id={} code={}", savedClone.getId(), savedClone.getVersionCode());
+        log.info("Cloned version saved: id={} code={}", savedClone.getId(), savedClone.getVersionCode());
 
-        downloadAndCacheAssetsAsync(savedClone.getId());
-
+        self.downloadAndCacheAssetsAsync(savedClone.getId());
         return savedClone;
     }
 
     @Async
     public void downloadAndCacheAssetsAsync(Long versionId) {
+        log.info("Async asset sync triggered for versionId={}", versionId);
         versionRepository.findById(versionId).ifPresent(this::downloadAndCacheAssets);
     }
 
     public void downloadAndCacheAssets(AppVersion version) {
-        log.info("Démarrage de la synchro asynchrone en BDD pour la version : {}", version.getVersionCode());
+        log.info("Starting asset sync for version: {}", version.getVersionCode());
 
-        syncNodeGroup(version.getVersionCode(), version.getCssNodeCode());
-        syncNodeGroup(version.getVersionCode(), version.getJsNodeCode());
-        syncNodeGroup(version.getVersionCode(), version.getFragmentsNodeCode());
-        syncNodeGroup(version.getVersionCode(), version.getPluginsNodeCode());
-        syncNodeGroup(version.getVersionCode(), version.getImagesNodeCode());
-        syncNodeGroup(version.getVersionCode(), version.getIconsNodeCode());
+        Map<String, List<String>> codes = version.getAssetCodes();
+        if (codes == null || codes.isEmpty()) {
+            log.warn("No asset codes defined for version {}", version.getVersionCode());
+            triggerTraefikUpdateSafely(version.getVersionCode());
+            return;
+        }
+
+        int totalItems = 0;
+        int succeeded = 0;
+        int failed = 0;
+
+        for (Map.Entry<String, List<String>> entry : codes.entrySet()) {
+            String type = entry.getKey();
+            List<String> itemCodes = entry.getValue();
+
+            if (itemCodes != null) {
+                for (String itemCode : itemCodes) {
+                    if (itemCode != null && !itemCode.isBlank()) {
+                        totalItems++;
+                        boolean ok = syncItem(version.getVersionCode(), type, itemCode.trim());
+                        if (ok) {
+                            succeeded++;
+                        } else {
+                            failed++;
+                        }
+                    }
+                }
+            }
+        }
 
         version.setLastSyncedAt(LocalDateTime.now());
         versionRepository.save(version);
-        log.info("Synchro asynchrone en BDD terminée pour la version : {}", version.getVersionCode());
+        log.info("Asset sync completed for version: {} (total={} succeeded={} failed={})",
+                version.getVersionCode(), totalItems, succeeded, failed);
+
+        // Trigger Traefik configuration update without blocking asset sync if Traefik is absent
+        triggerTraefikUpdateSafely(version.getVersionCode());
     }
 
-    private void syncNodeGroup(String versionCode, String nodeCode) {
-        if (nodeCode == null || nodeCode.isBlank()) return;
-
+    private void triggerTraefikUpdateSafely(String versionCode) {
         try {
-            List<ContentNode> nodes = nodifyWebClient.get()
-                    .uri("/api/content-nodes/by-code/{code}", nodeCode)
-                    .retrieve()
-                    .bodyToMono(new ParameterizedTypeReference<List<ContentNode>>() {})
-                    .block();
-
-            if (nodes != null) {
-                for (ContentNode node : nodes) {
-                    processAndStoreContentNode(versionCode, node);
-                }
-            }
+            log.info("Triggering non-blocking Traefik update for version {}", versionCode);
+            traefikConfigHandler.updateConfigurationSafely();
         } catch (Exception e) {
-            log.error("Échec de l'appel API pour le groupe de nœuds {} : {}", nodeCode, e.getMessage());
+            log.warn("Non-blocking Traefik update skipped/failed after sync for version {}: {}",
+                    versionCode, e.getMessage());
         }
     }
 
-    private void processAndStoreContentNode(String versionCode, ContentNode node) {
-        try {
-            byte[] bytesToStore;
-            String contentTypeHeader;
-            String relativePath;
+    private boolean syncItem(String versionCode, String type, String itemCode) {
+        String normalizedType = type != null ? type.toLowerCase(Locale.ROOT) : "";
+        boolean isBinary = BINARY_TYPES.contains(normalizedType);
 
-            if (node.getType() == ContentTypeEnum.FILE || node.getType() == ContentTypeEnum.PICTURE) {
-                var file = node.getFile();
-                if (file != null && file.getData() != null) {
-                    bytesToStore = Base64.getDecoder().decode(file.getData());
-                    contentTypeHeader = file.getType() != null ? file.getType() : "application/octet-stream";
-                    relativePath = node.getType().name().toLowerCase() + "/" + (file.getName() != null ? file.getName() : node.getCode() + ".bin");
-                } else {
-                    return;
-                }
-            } else {
-                String textContent = node.getContent() != null ? node.getContent() : "";
-                bytesToStore = textContent.getBytes(StandardCharsets.UTF_8);
-                contentTypeHeader = resolveContentTypeHeader(node.getType());
-                relativePath = resolveRelativePath(node);
-            }
+        log.info("Syncing item: version={} type='{}' normalizedType='{}' code='{}' mode={}",
+                versionCode, type, normalizedType, itemCode, isBinary ? "BINARY(/file)" : "CONTENT(payloadOnly=true)");
 
-            AssetCache asset = assetCacheRepository.findByVersionCodeAndRelativePath(versionCode, relativePath)
-                    .orElse(AssetCache.builder()
-                            .versionCode(versionCode)
-                            .relativePath(relativePath)
-                            .build());
-
-            asset.setContent(bytesToStore);
-            asset.setContentType(contentTypeHeader);
-            assetCacheRepository.save(asset);
-
-            log.debug("Asset persisté en BDD : {}/{}", versionCode, relativePath);
-        } catch (Exception e) {
-            log.error("Échec du stockage BDD du ContentNode {} : {}", node.getCode(), e.getMessage());
+        // Route binary assets to /file, and non-binary items to payloadOnly=true
+        if (isBinary) {
+            return syncBinaryFile(versionCode, type, itemCode);
+        } else {
+            return syncPayloadItem(versionCode, type, itemCode);
         }
     }
 
-    private String resolveContentTypeHeader(ContentTypeEnum type) {
-        if (type == null) return "text/plain";
-        return switch (type) {
-            case STYLE -> "text/css";
-            case SCRIPT -> "application/javascript";
-            case HTML -> "text/html";
-            case JSON, DATA -> "application/json";
-            case XML -> "application/xml";
-            default -> "text/plain";
+    private boolean syncBinaryFile(String versionCode, String type, String itemCode) {
+        try {
+            Call<ResponseBody> call = nodifyClient.getContentFile(itemCode, "NodifyEdge/1.0");
+            log.info("Calling binary endpoint: url={}", call.request().url());
+            Response<ResponseBody> response = call.execute();
+
+            if (!response.isSuccessful() || response.body() == null) {
+                String errBody = response.errorBody() != null ? response.errorBody().string() : "";
+                log.error("Failed to fetch binary file for code {}: url={} status={} headers={} body={}",
+                        itemCode, call.request().url(), response.code(), response.headers(), errBody);
+                return false;
+            }
+
+            Headers headers = response.headers();
+
+            try (ResponseBody body = response.body()) {
+                byte[] bytes = body.bytes();
+                MediaType mediaType = body.contentType();
+                String contentTypeHeader = mediaType != null ? mediaType.toString() : "application/octet-stream";
+                String fileName = extractFileNameFromHeaders(headers, itemCode, contentTypeHeader, type);
+                String relativePath = type + "/" + fileName;
+
+                log.info("Binary file received: code={} url={} status={} bytes={} contentType={} fileName={}",
+                        itemCode, call.request().url(), response.code(), bytes.length, contentTypeHeader, fileName);
+                saveAssetCache(versionCode, relativePath, bytes, contentTypeHeader);
+                return true;
+            }
+        } catch (Exception e) {
+            log.error("Error fetching binary file for code {}: {}", itemCode, e.getMessage(), e);
+            return false;
+        }
+    }
+
+    private String extractFileNameFromHeaders(Headers headers, String fallbackCode, String mime, String type) {
+        String customName = headers.get("X-File-Name");
+        if (customName == null || customName.isBlank()) {
+            customName = headers.get("X-Filename");
+        }
+        if (customName != null && !customName.isBlank()) {
+            return sanitizeFileName(customName.trim());
+        }
+
+        String disposition = headers.get("Content-Disposition");
+        if (disposition != null && !disposition.isBlank()) {
+            Matcher matcher = FILENAME_PATTERN.matcher(disposition);
+            if (matcher.find()) {
+                String parsed = matcher.group(1).replace("\"", "").trim();
+                if (!parsed.isBlank()) {
+                    return sanitizeFileName(parsed);
+                }
+            }
+        }
+
+        return fallbackCode + extensionFromMime(mime, type);
+    }
+
+    private String sanitizeFileName(String name) {
+        int slashIdx = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        String clean = slashIdx >= 0 ? name.substring(slashIdx + 1) : name;
+        return clean.replaceAll("[\\r\\n]", "");
+    }
+
+    private boolean syncPayloadItem(String versionCode, String type, String itemCode) {
+        String extension = resolveTextExtension(type, true);
+        String relativePath = type + "/" + itemCode + extension;
+        String contentTypeHeader = resolveTextContentType(type, true);
+
+        try {
+            // Fetch content payload with payloadOnly=true for non-binary items
+            Call<ResponseBody> call = nodifyClient.getContentPayload(itemCode, true, "NodifyEdge/1.0");
+            log.info("Calling content endpoint: url={}", call.request().url());
+            Response<ResponseBody> response = call.execute();
+
+            if (!response.isSuccessful() || response.body() == null) {
+                String errBody = response.errorBody() != null ? response.errorBody().string() : "";
+                log.warn("Nodify API returned status={} for code {} (payloadOnly=true), creating empty fallback file: path={} body={}",
+                        response.code(), itemCode, relativePath, errBody);
+                saveAssetCache(versionCode, relativePath, new byte[0], contentTypeHeader);
+                return false;
+            }
+
+            String rawBody;
+            try (ResponseBody body = response.body()) {
+                rawBody = body.string();
+            }
+
+            if (rawBody == null || rawBody.isBlank()) {
+                log.info("Empty response body for code {}, creating empty file: path={}", itemCode, relativePath);
+                saveAssetCache(versionCode, relativePath, new byte[0], contentTypeHeader);
+                return true;
+            }
+
+            JsonNode parsed = extractPayloadNode(parseJsonOrTextNode(rawBody));
+            if (parsed.isTextual()) {
+                parsed = parseJsonOrTextNode(parsed.asText());
+            }
+
+            boolean isTextual = parsed.isTextual();
+            String contentToStore = isTextual
+                    ? parsed.asText()
+                    : objectMapper.writeValueAsString(parsed);
+
+            byte[] bytes = contentToStore.getBytes(StandardCharsets.UTF_8);
+            contentTypeHeader = resolveTextContentType(type, isTextual);
+            extension = resolveTextExtension(type, isTextual);
+            relativePath = type + "/" + itemCode + extension;
+
+            log.info("Content received: code={} url={} status={} nodeType={} bytes={} path={}",
+                    itemCode, call.request().url(), response.code(),
+                    parsed.getNodeType(), bytes.length, relativePath);
+            saveAssetCache(versionCode, relativePath, bytes, contentTypeHeader);
+            return true;
+        } catch (Exception e) {
+            log.warn("Error fetching content for code {}, creating empty fallback file: path={} error={}",
+                    itemCode, relativePath, e.getMessage());
+            saveAssetCache(versionCode, relativePath, new byte[0], contentTypeHeader);
+            return false;
+        }
+    }
+
+    private JsonNode extractPayloadNode(JsonNode node) {
+        if (node != null && node.isObject() && node.has("payload") && !node.get("payload").isNull()) {
+            return node.get("payload");
+        }
+        return node;
+    }
+
+    private JsonNode parseJsonOrTextNode(String rawBody) {
+        if (rawBody == null) {
+            return objectMapper.getNodeFactory().textNode("");
+        }
+        String trimmed = rawBody.trim();
+        if (trimmed.isEmpty()) {
+            return objectMapper.getNodeFactory().textNode("");
+        }
+        try {
+            return objectMapper.readTree(trimmed);
+        } catch (Exception ignored) {
+            // Raw HTML, CSS, JS, or plain text (such as "AAAA") is preserved as a text node
+            return objectMapper.getNodeFactory().textNode(rawBody);
+        }
+    }
+
+    private void saveAssetCache(String versionCode, String relativePath, byte[] bytes, String contentType) {
+        AssetCache asset = assetCacheRepository.findByVersionCodeAndRelativePath(versionCode, relativePath)
+                .orElse(AssetCache.builder()
+                        .versionCode(versionCode)
+                        .relativePath(relativePath)
+                        .build());
+
+        asset.setContent(bytes);
+        asset.setContentType(contentType);
+        AssetCache saved = assetCacheRepository.save(asset);
+        log.info("Saved asset to DB: id={} version={} relativePath={} contentType={} sizeBytes={}",
+                saved.getId(), versionCode, relativePath, contentType, bytes.length);
+    }
+
+    private String resolveTextContentType(String type, boolean isTextual) {
+        String t = type != null ? type.toLowerCase(Locale.ROOT) : "";
+        return switch (t) {
+            case "css", "style", "styles" -> "text/css; charset=UTF-8";
+            case "js", "script", "scripts" -> "application/javascript; charset=UTF-8";
+            case "html", "fragment", "fragments" -> "text/html; charset=UTF-8";
+            case "json", "data" -> "application/json; charset=UTF-8";
+            default -> isTextual ? "text/plain; charset=UTF-8" : "application/json; charset=UTF-8";
         };
     }
 
-    private String resolveRelativePath(ContentNode node) {
-        String folder = node.getType() != null ? node.getType().name().toLowerCase() : "misc";
-        String extension = switch (node.getType()) {
-            case STYLE -> ".css";
-            case SCRIPT -> ".js";
-            case HTML -> ".html";
-            case JSON, DATA -> ".json";
-            default -> ".txt";
+    private String resolveTextExtension(String type, boolean isTextual) {
+        String t = type != null ? type.toLowerCase(Locale.ROOT) : "";
+        return switch (t) {
+            case "css", "style", "styles" -> ".css";
+            case "js", "script", "scripts" -> ".js";
+            case "html", "fragment", "fragments" -> ".html";
+            case "json", "data" -> ".json";
+            default -> isTextual ? ".txt" : ".json";
         };
-        return folder + "/" + node.getCode() + extension;
+    }
+
+    private String extensionFromMime(String mime, String type) {
+        String lowerMime = mime != null ? mime.toLowerCase(Locale.ROOT) : "";
+        if (lowerMime.contains("png")) return ".png";
+        if (lowerMime.contains("jpeg") || lowerMime.contains("jpg")) return ".jpg";
+        if (lowerMime.contains("webp")) return ".webp";
+        if (lowerMime.contains("gif")) return ".gif";
+        if (lowerMime.contains("svg")) return ".svg";
+        if (lowerMime.contains("mp3") || lowerMime.contains("mpeg")) return ".mp3";
+        if (lowerMime.contains("wav")) return ".wav";
+        if (lowerMime.contains("ogg")) return ".ogg";
+        if (lowerMime.contains("woff2")) return ".woff2";
+        if (lowerMime.contains("woff")) return ".woff";
+        if (lowerMime.contains("pdf")) return ".pdf";
+
+        String t = type != null ? type.toLowerCase(Locale.ROOT) : "";
+        return switch (t) {
+            case "son", "audio", "sound" -> ".mp3";
+            case "font", "fonts" -> ".woff2";
+            default -> ".bin";
+        };
     }
 }

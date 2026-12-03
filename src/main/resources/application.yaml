@@ -1,26 +1,32 @@
 server:
-  port: 7080
+  port: 1080
 
 spring:
   application:
-    name: edge
+    name: nodify-edge
 
-  # Configuration de la base de données PostgreSQL
   datasource:
     url: jdbc:postgresql://localhost:5433/b0zg001?currentSchema=edge
     username: postgres
     password: postgres
     driver-class-name: org.postgresql.Driver
 
-  # Configuration JPA / Hibernate
   jpa:
     hibernate:
-      ddl-auto: update # Crée ou met à jour les tables automatiquement au démarrage
+      ddl-auto: update
     show-sql: false
     properties:
       hibernate:
         format_sql: false
         dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  thymeleaf:
+    encoding: UTF-8
+    cache: false
+  webflux:
+    charset: UTF-8
+  codec:
+    default-charset: UTF-8
 
   messages:
     basename: i18n/messages
@@ -29,21 +35,24 @@ spring:
 
   web:
     locale: fr
-    locale-resolver: fixed
-
-  # Configuration de Thymeleaf (Admin)
-  thymeleaf:
-    cache: false # Désactivé pour le dev (les modifs HTML s'appliquent sans redémarrer)
 
 nodify:
-  url: "http://localhost:9080"
-  auth-token: ""
-  
-# Niveaux de logs pour le debugging
+  url: ${NODIFY_URL:https://nodify-api.azirar.ovh}
+  insecure-ssl: ${NODIFY_INSECURE_SSL:true}
+  sync-rate-ms: ${NODIFY_SYNC_RATE_MS:1800000}
+
+springdoc:
+  packages-to-scan: com.nodify.edge
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+
 logging:
   level:
-    com.nodify.edge: DEBUG
-    org.springframework.web: INFO
+    com.nodify.edge: INFO
+    org.springframework.web: WARN
     org.hibernate.SQL: ERROR
-
-      
+    reactor.netty.http.client: WARN

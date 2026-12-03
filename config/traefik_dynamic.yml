@@ -1,0 +1,7 @@
+http:
+  routers:
+  services:
+    nodify-service:
+      loadBalancer:
+        servers:
+          - url: "http://nodify-edge:1080"

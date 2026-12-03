@@ -1,87 +1,250 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" 
-      th:replace="~{fragments/layout :: layout('Gestion des Versions', ~{::content}, null, null)}">
+<html xmlns:th="http://www.thymeleaf.org" lang="fr">
 <head>
-    <title>Ignoré par le layout</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nodify Edge — Versions</title>
+    <link rel="stylesheet" th:href="@{/css/admin.css}">
+    <script th:src="@{/js/admin.js}" defer></script>
 </head>
 <body>
-    <div th:fragment="content">
+<div class="container">
+    <header class="page-header">
+        <div>
+            <h1>Nodify Edge — Versions</h1>
+            <p class="subtitle">Création avec synchronisation automatique, édition, assets et gestion du statut</p>
+        </div>
+        <div class="toolbar">
+            <input id="versionSearch" class="search-input" type="search" placeholder="Rechercher une version..." aria-label="Rechercher une version">
+        </div>
+    </header>
 
-        <div th:replace="~{versions/fragments/header :: header}"></div>
+    <section class="panel">
+        <h2 class="panel-title">Nouvelle version (synchronisée dès la création)</h2>
+        <form th:action="@{/admin/versions/save}" th:object="${newVersion}" method="post" class="form-grid">
+            <div class="field">
+                <label for="versionCode">Code version</label>
+                <input id="versionCode" type="text" th:field="*{versionCode}" placeholder="ex. v1" required>
+            </div>
+            <div class="field">
+                <label for="contentCode">Code contenu Nodify</label>
+                <input id="contentCode" type="text" th:field="*{contentCode}" placeholder="ex. APP-CONF-01">
+            </div>
+            <div class="field">
+                <button type="submit" class="btn btn-primary">Créer et synchroniser</button>
+            </div>
+        </form>
+    </section>
 
-        <div th:replace="~{versions/fragments/table :: table(${versions})}"></div>
+    <section class="stats-grid">
+        <div class="stat-card">
+            <p class="stat-label">Total requêtes</p>
+            <p class="stat-value" th:text="${stats != null ? stats.totalRequests : 0}">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Bande passante</p>
+            <p class="stat-value" th:text="${stats != null ? stats.totalBandwidthFormatted : '0 KB'}">0 KB</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Versions actives</p>
+            <p class="stat-value" th:text="${stats != null ? stats.activeVersionsCount : 0}">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Requêtes 24h</p>
+            <p class="stat-value" th:text="${requests24h != null ? requests24h : 0}">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Volume 24h</p>
+            <p class="stat-value" th:text="${bytes24h != null ? bytes24h : 0} + ' o'">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Requêtes 7j</p>
+            <p class="stat-value" th:text="${requests7d != null ? requests7d : 0}">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-label">Volume 7j</p>
+            <p class="stat-value" th:text="${bytes7d != null ? bytes7d : 0} + ' o'">0</p>
+        </div>
+    </section>
 
-        <div th:replace="~{versions/fragments/create-modal :: createModal(${newVersion})}"></div>
-
-        <div th:replace="~{versions/fragments/duplicate-modal :: duplicateModal}"></div>
-
-        <div th:replace="~{versions/fragments/edit-modal :: editModal}"></div>
-
-        <script>
-            (function () {
-                function bind() {
-                    var dupButtons = document.querySelectorAll('.btn-duplicate');
-                    for (var i = 0; i < dupButtons.length; i++) {
-                        dupButtons[i].addEventListener('click', function () {
-                            var code = this.getAttribute('data-code');
-                            document.getElementById('duplicateCode').value = code || '';
-                            document.getElementById('duplicateSourceLabel').textContent = code || '-';
-                            document.getElementById('duplicateNewCode').value = '';
-                            document.getElementById('duplicateModal').classList.remove('hidden');
-                        });
-                    }
-
-                    var editButtons = document.querySelectorAll('.btn-edit');
-                    for (var j = 0; j < editButtons.length; j++) {
-                        editButtons[j].addEventListener('click', function () {
-                            document.getElementById('editId').value = this.getAttribute('data-id');
-                            document.getElementById('editVersionCode').value = this.getAttribute('data-versioncode');
-                            document.getElementById('editCssNodeCode').value = this.getAttribute('data-css') || '';
-                            document.getElementById('editJsNodeCode').value = this.getAttribute('data-js') || '';
-                            document.getElementById('editFragmentsNodeCode').value = this.getAttribute('data-fragments') || '';
-                            document.getElementById('editPluginsNodeCode').value = this.getAttribute('data-plugins') || '';
-                            document.getElementById('editImagesNodeCode').value = this.getAttribute('data-images') || '';
-                            document.getElementById('editIconsNodeCode').value = this.getAttribute('data-icons') || '';
-                            document.getElementById('editModal').classList.remove('hidden');
-                        });
-                    }
-
-                    var openCreate = document.getElementById('btnOpenCreate');
-                    if (openCreate) openCreate.addEventListener('click', function () {
-                        document.getElementById('createModal').classList.remove('hidden');
-                    });
-                    var closeCreate = document.getElementById('btnCloseCreate');
-                    if (closeCreate) closeCreate.addEventListener('click', function () {
-                        document.getElementById('createModal').classList.add('hidden');
-                    });
-                    var closeDup = document.getElementById('btnCloseDuplicate');
-                    if (closeDup) closeDup.addEventListener('click', function () {
-                        document.getElementById('duplicateModal').classList.add('hidden');
-                    });
-                    var closeEdit = document.getElementById('btnCloseEdit');
-                    if (closeEdit) closeEdit.addEventListener('click', function () {
-                        document.getElementById('editModal').classList.add('hidden');
-                    });
-                    var submitDup = document.getElementById('btnSubmitDuplicate');
-                    if (submitDup) submitDup.addEventListener('click', function () {
-                        var code = document.getElementById('duplicateCode').value;
-                        var newCode = document.getElementById('duplicateNewCode').value;
-                        if (!code) { alert('Code source manquant.'); return; }
-                        if (!newCode || !newCode.trim()) { alert('Saisissez un nouveau code.'); return; }
-                        window.location.href = '/admin/versions/duplicate-version?code='
-                            + encodeURIComponent(code)
-                            + '&newCode='
-                            + encodeURIComponent(newCode);
-                    });
-                }
-                if (document.readyState === 'loading') {
-                    document.addEventListener('DOMContentLoaded', bind);
-                } else {
-                    bind();
-                }
-            })();
-        </script>
-
+    <div class="stats-columns">
+        <div class="panel">
+            <h3 class="panel-title">Répartition par type de client</h3>
+            <table class="data-table">
+                <tbody>
+                <tr th:each="entry : ${clientCounts != null ? clientCounts : {}}">
+                    <td th:text="${entry.key}">BROWSER</td>
+                    <td class="text-right" th:text="${entry.value}">0</td>
+                </tr>
+                <tr th:if="${clientCounts == null || #maps.isEmpty(clientCounts)}">
+                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="panel">
+            <h3 class="panel-title">Répartition par version</h3>
+            <table class="data-table">
+                <tbody>
+                <tr th:each="entry : ${versionCounts != null ? versionCounts : {}}">
+                    <td th:text="${entry.key}">v1.0.0</td>
+                    <td class="text-right" th:text="${entry.value}">0</td>
+                </tr>
+                <tr th:if="${versionCounts == null || #maps.isEmpty(versionCounts)}">
+                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="panel">
+            <h3 class="panel-title">Top 10 assets</h3>
+            <table class="data-table">
+                <tbody>
+                <tr th:each="entry : ${topAssets != null ? topAssets : {}}">
+                    <td class="break-all" th:text="${entry.key}">/path</td>
+                    <td class="text-right" th:text="${entry.value}">0</td>
+                </tr>
+                <tr th:if="${topAssets == null || #maps.isEmpty(topAssets)}">
+                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="panel">
+            <h3 class="panel-title">Top 10 référents</h3>
+            <table class="data-table">
+                <tbody>
+                <tr th:each="entry : ${topReferers != null ? topReferers : {}}">
+                    <td class="break-all" th:text="${entry.key}">-</td>
+                    <td class="text-right" th:text="${entry.value}">0</td>
+                </tr>
+                <tr th:if="${topReferers == null || #maps.isEmpty(topReferers)}">
+                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
     </div>
+
+    <div class="table-card">
+        <table id="versionsTable" class="data-table">
+            <thead>
+            <tr>
+                <th>Version</th>
+                <th>Contenu</th>
+                <th>Statut</th>
+                <th>Dernière synchro</th>
+                <th>Assets</th>
+                <th>Actions</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:if="${#lists.isEmpty(versions)}">
+                <td colspan="6" class="empty-state">Aucune version enregistrée.</td>
+            </tr>
+            <tr th:each="v : ${versions}" class="version-row">
+                <td>
+                    <strong th:text="${v.versionCode}">v1</strong>
+                </td>
+                <td>
+                    <code class="code-pill" th:text="${v.contentCode != null ? v.contentCode : '-'}">-</code>
+                </td>
+                <td>
+                    <span th:if="${v.status == 'ACTIVE'}" class="status-active">Actif</span>
+                    <span th:unless="${v.status == 'ACTIVE'}" class="status-disabled" th:text="${v.status != null ? v.status : 'Désactivé'}">Désactivé</span>
+                </td>
+                <td>
+                    <span class="sync-date"
+                          th:text="${v.lastSyncedAt != null ? #temporals.format(v.lastSyncedAt, 'dd/MM/yyyy HH:mm:ss') : 'Jamais'}">
+                        Jamais
+                    </span>
+                </td>
+                <td>
+                    <button type="button"
+                            class="btn btn-secondary btn-sm btn-open-assets"
+                            th:attr="data-version-code=${v.versionCode}"
+                            th:text="${filesByVersion != null && filesByVersion[v.versionCode] != null ? 'Voir (' + #lists.size(filesByVersion[v.versionCode]) + ')' : 'Voir (0)'}">
+                        Voir (0)
+                    </button>
+                    <div class="asset-source-list" th:id="'assets-data-' + ${v.versionCode}" style="display:none;">
+                        <a class="asset-item-link"
+                           th:each="f : ${filesByVersion[v.versionCode]}"
+                           th:href="@{/assets/{code}/{path}(code=${v.versionCode},path=${f.relativePath})}"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           th:text="${f.relativePath}">path</a>
+                    </div>
+                </td>
+                <td>
+                    <div class="actions">
+                        <button type="button"
+                                class="btn btn-secondary btn-edit-version"
+                                th:attr="data-id=${v.id},data-version-code=${v.versionCode},data-content-code=${v.contentCode}">
+                            Modifier
+                        </button>
+
+                        <form class="inline-form" th:action="@{/admin/versions/{id}/toggle-active(id=${v.id})}" method="post">
+                            <button type="submit"
+                                    class="btn btn-secondary"
+                                    th:text="${v.status == 'ACTIVE'} ? 'Désactiver' : 'Activer'">
+                                Désactiver
+                            </button>
+                        </form>
+
+                        <form class="inline-form" th:action="@{/admin/versions/{id}/sync(id=${v.id})}" method="post">
+                            <button type="submit" class="btn btn-secondary">Synchroniser</button>
+                        </form>
+
+                        <form class="inline-form" th:action="@{/admin/versions/{id}/delete(id=${v.id})}" method="post"
+                              data-confirm="Supprimer définitivement cette version et ses assets en cache ?">
+                            <button type="submit" class="btn btn-danger">Supprimer</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div th:each="v : ${versions}">
+    <div class="modal-backdrop" th:id="'edit-modal-' + ${v.id}" style="display:none;">
+        <div class="modal-card" role="dialog" aria-modal="true">
+            <div class="modal-header">
+                <h2 class="panel-title">Modifier la version <span th:text="${v.versionCode}"></span></h2>
+                <button type="button" class="btn btn-secondary btn-sm btn-close-edit" aria-label="Fermer">✕</button>
+            </div>
+            <form th:action="@{/admin/versions/update}" method="post">
+                <input type="hidden" name="id" th:value="${v.id}">
+                <div class="field mb-3">
+                    <label>Code version</label>
+                    <input type="text" name="versionCode" th:value="${v.versionCode}" required>
+                </div>
+                <div class="field mb-3">
+                    <label>Code contenu Nodify</label>
+                    <input type="text" name="contentCode" th:value="${v.contentCode}" placeholder="config-v1-0-0">
+                </div>
+                <div class="field mb-3">
+                    <label>Configuration résolue</label>
+                    <pre class="code-pill" style="display:block;white-space:pre-wrap;" th:text="${v.assetCodes != null ? v.assetCodes.toString() : '{}'}"></pre>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary btn-close-edit">Annuler</button>
+                    <button type="submit" class="btn btn-primary">Enregistrer &amp; Resynchroniser</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div id="assetsModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card modal-card-assets" role="dialog" aria-modal="true" aria-labelledby="assetsModalTitle">
+        <div class="modal-header">
+            <h2 id="assetsModalTitle" class="panel-title">Assets de la version</h2>
+            <button type="button" id="closeAssetsModal" class="btn btn-secondary btn-sm" aria-label="Fermer">✕</button>
+        </div>
+        <div id="assetsModalBody" class="modal-body-scroll"></div>
+    </div>
+</div>
 </body>
 </html>

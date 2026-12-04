@@ -8,17 +8,15 @@ services:
       - internal-net
     environment:
       - SERVER_PORT=1080
-      # DB
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_NAME=nodify-edge
-      - DB_USER=nodify-edge
-      - DB_PASS=nodify-edge
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      - DB_NAME=${DB_NAME}
+      - DB_USER=${DB_USER}
+      - DB_PASS=${DB_PASS}
       - SPRING_JPA_HIBERNATE_DDL_AUTO=update
-      # Nodify
-      - NODIFY_API_URL=${NODIFY_API_URL:-https://nodify-api.azirar.ovh}
-      - NODIFY_INSECURE_SSL=${NODIFY_INSECURE_SSL:-true}
-      - NODIFY_SYNC_RATE_MS=${NODIFY_SYNC_RATE_MS:-1800000}
+      - NODIFY_API_URL=${NODIFY_API_URL}
+      - NODIFY_INSECURE_SSL=${NODIFY_INSECURE_SSL}
+      - NODIFY_SYNC_RATE_MS=${NODIFY_SYNC_RATE_MS}
     depends_on:
       - postgres
     restart: unless-stopped
@@ -27,9 +25,9 @@ services:
     image: postgres:16-alpine
     container_name: postgres
     environment:
-      - POSTGRES_DB=b0zg001
-      - POSTGRES_USER=nodifyuser
-      - POSTGRES_PASSWORD=nodifypass
+      - POSTGRES_DB=${DB_NAME}
+      - POSTGRES_USER=${DB_USER}
+      - POSTGRES_PASSWORD=${DB_PASS}
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks:
@@ -40,17 +38,22 @@ services:
     image: nginx:alpine
     container_name: nodify-edge-reverse-proxy
     ports:
-      - "80:80"
+      - "1080:80"
     environment:
       - AUTH_USER=${AUTH_USER}
       - AUTH_PASSWORD=${AUTH_PASSWORD}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        if [ -n "$$AUTH_USER" ] && [ -n "$$AUTH_PASSWORD" ]; then
-          printf "$$AUTH_USER:{MD5}$$(printf '%s' $$AUTH_PASSWORD | md5sum | cut -d' ' -f1)" > /etc/nginx/.htpasswd;
-        fi;
-        cat > /etc/nginx/conf.d/default.conf <<EOF
+        echo "🔐 Installing htpasswd tool..."
+        apk add --no-cache apache2-utils > /dev/null 2>&1
+        
+        echo "🔐 Generating .htpasswd for user: $$AUTH_USER"
+        htpasswd -cb /etc/nginx/.htpasswd "$$AUTH_USER" "$$AUTH_PASSWORD"
+        
+        echo "✅ Auth file created."
+        
+        cat > /etc/nginx/conf.d/default.conf <<'NGINX_EOF'
         server {
             listen 80;
             server_name _;
@@ -58,13 +61,13 @@ services:
                 auth_basic "Accès Restreint";
                 auth_basic_user_file /etc/nginx/.htpasswd;
                 proxy_pass http://nodify-edge:1080;
-                proxy_set_header Host \$host;
-                proxy_set_header X-Real-IP \$remote_addr;
-                proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-                proxy_set_header X-Forwarded-Proto \$scheme;
+                proxy_set_header Host $$host;
+                proxy_set_header X-Real-IP $$remote_addr;
+                proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $$scheme;
             }
         }
-        EOF
+        NGINX_EOF
         exec nginx -g 'daemon off;'
     depends_on:
       - nodify-edge

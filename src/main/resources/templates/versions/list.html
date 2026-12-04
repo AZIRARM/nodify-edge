@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" lang="fr">
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nodify Edge — Versions</title>
+    <title th:text="#{page.title}">Nodify Edge — Versions</title>
     <link rel="stylesheet" th:href="@{/css/admin.css}">
     <script th:src="@{/js/admin.js}" defer></script>
 </head>
@@ -11,115 +11,121 @@
 <div class="container">
     <header class="page-header">
         <div>
-            <h1>Nodify Edge — Versions</h1>
-            <p class="subtitle">Création avec synchronisation automatique, édition, assets et gestion du statut</p>
+            <h1 th:text="#{page.title}">Nodify Edge — Versions</h1>
+            <p class="subtitle" th:text="#{page.subtitle}">Automatic synchronization on creation, editing, assets and status management.</p>
         </div>
         <div class="toolbar">
-            <input id="versionSearch" class="search-input" type="search" placeholder="Rechercher une version..." aria-label="Rechercher une version">
+            <input id="versionSearch" class="search-input" type="search"
+                   th:placeholder="#{search.placeholder}"
+                   th:attr="aria-label=#{search.placeholder}">
         </div>
     </header>
 
     <section class="panel">
-        <h2 class="panel-title">Nouvelle version (synchronisée dès la création)</h2>
+        <h2 class="panel-title" th:text="#{create.title}">New version (synchronized on creation)</h2>
         <form th:action="@{/admin/versions/save}" th:object="${newVersion}" method="post" class="form-grid">
             <div class="field">
-                <label for="versionCode">Code version</label>
-                <input id="versionCode" type="text" th:field="*{versionCode}" placeholder="ex. v1" required>
+                <label for="versionCode" th:text="#{create.version.code}">Version Code</label>
+                <input id="versionCode" type="text" th:field="*{versionCode}"
+                       th:placeholder="#{create.version.code.placeholder}" required>
             </div>
             <div class="field">
-                <label for="contentCode">Code contenu Nodify</label>
-                <input id="contentCode" type="text" th:field="*{contentCode}" placeholder="ex. APP-CONF-01">
+                <label for="contentCode" th:text="#{create.content.code}">Nodify Content Code</label>
+                <input id="contentCode" type="text" th:field="*{contentCode}"
+                       th:placeholder="#{create.content.code.placeholder}">
             </div>
             <div class="field">
-                <button type="submit" class="btn btn-primary">Créer et synchroniser</button>
+                <button type="submit" class="btn btn-primary" th:text="#{create.submit}">Create &amp; Synchronize</button>
             </div>
         </form>
     </section>
 
     <section class="stats-grid">
         <div class="stat-card">
-            <p class="stat-label">Total requêtes</p>
-            <p class="stat-value" th:text="${stats != null ? stats.totalRequests : 0}">0</p>
+            <p class="stat-label" th:text="#{stats.total.requests}">Total Requests</p>
+            <p class="stat-value" id="stat-totalRequests" th:text="${stats != null ? stats.totalRequests : 0}">0</p>
         </div>
         <div class="stat-card">
-            <p class="stat-label">Bande passante</p>
-            <p class="stat-value" th:text="${stats != null ? stats.totalBandwidthFormatted : '0 KB'}">0 KB</p>
+            <p class="stat-label" th:text="#{stats.total.bandwidth}">Bandwidth</p>
+            <p class="stat-value" id="stat-totalBytes" th:text="${stats != null ? stats.totalBandwidthFormatted : '0 KB'}">0 KB</p>
         </div>
         <div class="stat-card">
-            <p class="stat-label">Versions actives</p>
-            <p class="stat-value" th:text="${stats != null ? stats.activeVersionsCount : 0}">0</p>
+            <p class="stat-label" th:text="#{stats.active.versions}">Active Versions</p>
+            <p class="stat-value" id="stat-activeVersionsCount" th:text="${stats != null ? stats.activeVersionsCount : 0}">0</p>
         </div>
         <div class="stat-card">
-            <p class="stat-label">Requêtes 24h</p>
-            <p class="stat-value" th:text="${requests24h != null ? requests24h : 0}">0</p>
+            <p class="stat-label" th:text="#{stats.last24h.requests}">Requests 24h</p>
+            <p class="stat-value" id="stat-requests24h" th:text="${requests24h != null ? requests24h : 0}">0</p>
         </div>
         <div class="stat-card">
-            <p class="stat-label">Volume 24h</p>
-            <p class="stat-value" th:text="${bytes24h != null ? bytes24h : 0} + ' o'">0</p>
+            <p class="stat-label" th:text="#{stats.last24h.volume}">Volume 24h</p>
+            <p class="stat-value" id="stat-bytes24h"
+               th:text="${bytes24h != null ? #messages.msg('bytes.unit', bytes24h) : #messages.msg('bytes.unit', 0)}">0 B</p>
         </div>
         <div class="stat-card">
-            <p class="stat-label">Requêtes 7j</p>
-            <p class="stat-value" th:text="${requests7d != null ? requests7d : 0}">0</p>
+            <p class="stat-label" th:text="#{stats.last7d.requests}">Requests 7d</p>
+            <p class="stat-value" id="stat-requests7d" th:text="${requests7d != null ? requests7d : 0}">0</p>
         </div>
         <div class="stat-card">
-            <p class="stat-label">Volume 7j</p>
-            <p class="stat-value" th:text="${bytes7d != null ? bytes7d : 0} + ' o'">0</p>
+            <p class="stat-label" th:text="#{stats.last7d.volume}">Volume 7d</p>
+            <p class="stat-value" id="stat-bytes7d"
+               th:text="${bytes7d != null ? #messages.msg('bytes.unit', bytes7d) : #messages.msg('bytes.unit', 0)}">0 B</p>
         </div>
     </section>
 
     <div class="stats-columns">
         <div class="panel">
-            <h3 class="panel-title">Répartition par type de client</h3>
+            <h3 class="panel-title" th:text="#{stats.by.client}">Breakdown by Client Type</h3>
             <table class="data-table">
-                <tbody>
+                <tbody id="stats-clientCounts">
                 <tr th:each="entry : ${clientCounts != null ? clientCounts : {}}">
                     <td th:text="${entry.key}">BROWSER</td>
                     <td class="text-right" th:text="${entry.value}">0</td>
                 </tr>
                 <tr th:if="${clientCounts == null || #maps.isEmpty(clientCounts)}">
-                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                    <td colspan="2" class="empty-state" th:text="#{stats.empty}">No data</td>
                 </tr>
                 </tbody>
             </table>
         </div>
         <div class="panel">
-            <h3 class="panel-title">Répartition par version</h3>
+            <h3 class="panel-title" th:text="#{stats.by.version}">Breakdown by Version</h3>
             <table class="data-table">
-                <tbody>
+                <tbody id="stats-versionCounts">
                 <tr th:each="entry : ${versionCounts != null ? versionCounts : {}}">
                     <td th:text="${entry.key}">v1.0.0</td>
                     <td class="text-right" th:text="${entry.value}">0</td>
                 </tr>
                 <tr th:if="${versionCounts == null || #maps.isEmpty(versionCounts)}">
-                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                    <td colspan="2" class="empty-state" th:text="#{stats.empty}">No data</td>
                 </tr>
                 </tbody>
             </table>
         </div>
         <div class="panel">
-            <h3 class="panel-title">Top 10 assets</h3>
+            <h3 class="panel-title" th:text="#{stats.top.assets}">Top 10 Assets</h3>
             <table class="data-table">
-                <tbody>
+                <tbody id="stats-topAssets">
                 <tr th:each="entry : ${topAssets != null ? topAssets : {}}">
                     <td class="break-all" th:text="${entry.key}">/path</td>
                     <td class="text-right" th:text="${entry.value}">0</td>
                 </tr>
                 <tr th:if="${topAssets == null || #maps.isEmpty(topAssets)}">
-                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                    <td colspan="2" class="empty-state" th:text="#{stats.empty}">No data</td>
                 </tr>
                 </tbody>
             </table>
         </div>
         <div class="panel">
-            <h3 class="panel-title">Top 10 référents</h3>
+            <h3 class="panel-title" th:text="#{stats.top.referers}">Top 10 Referers</h3>
             <table class="data-table">
-                <tbody>
+                <tbody id="stats-topReferers">
                 <tr th:each="entry : ${topReferers != null ? topReferers : {}}">
                     <td class="break-all" th:text="${entry.key}">-</td>
                     <td class="text-right" th:text="${entry.value}">0</td>
                 </tr>
                 <tr th:if="${topReferers == null || #maps.isEmpty(topReferers)}">
-                    <td colspan="2" class="empty-state">Aucune donnée</td>
+                    <td colspan="2" class="empty-state" th:text="#{stats.empty}">No data</td>
                 </tr>
                 </tbody>
             </table>
@@ -130,17 +136,17 @@
         <table id="versionsTable" class="data-table">
             <thead>
             <tr>
-                <th>Version</th>
-                <th>Contenu</th>
-                <th>Statut</th>
-                <th>Dernière synchro</th>
-                <th>Assets</th>
-                <th>Actions</th>
+                <th th:text="#{table.version.code}">Version</th>
+                <th th:text="#{table.content.code}">Content</th>
+                <th th:text="#{table.status}">Status</th>
+                <th th:text="#{table.last.sync}">Last Sync</th>
+                <th th:text="#{table.assets}">Assets</th>
+                <th th:text="#{table.actions}">Actions</th>
             </tr>
             </thead>
             <tbody>
             <tr th:if="${#lists.isEmpty(versions)}">
-                <td colspan="6" class="empty-state">Aucune version enregistrée.</td>
+                <td colspan="6" class="empty-state" th:text="#{stats.empty}">No version registered.</td>
             </tr>
             <tr th:each="v : ${versions}" class="version-row">
                 <td>
@@ -150,21 +156,22 @@
                     <code class="code-pill" th:text="${v.contentCode != null ? v.contentCode : '-'}">-</code>
                 </td>
                 <td>
-                    <span th:if="${v.status == 'ACTIVE'}" class="status-active">Actif</span>
-                    <span th:unless="${v.status == 'ACTIVE'}" class="status-disabled" th:text="${v.status != null ? v.status : 'Désactivé'}">Désactivé</span>
+                    <span th:if="${v.status == 'ACTIVE'}" class="status-active" th:text="#{status.active}">Active</span>
+                    <span th:unless="${v.status == 'ACTIVE'}" class="status-disabled"
+                          th:text="${v.status != null ? v.status : #messages.msg('status.disabled')}">Disabled</span>
                 </td>
                 <td>
                     <span class="sync-date"
-                          th:text="${v.lastSyncedAt != null ? #temporals.format(v.lastSyncedAt, 'dd/MM/yyyy HH:mm:ss') : 'Jamais'}">
-                        Jamais
+                          th:text="${v.lastSyncedAt != null ? #temporals.format(v.lastSyncedAt, 'dd/MM/yyyy HH:mm:ss') : #messages.msg('sync.never')}">
+                        Never
                     </span>
                 </td>
                 <td>
                     <button type="button"
                             class="btn btn-secondary btn-sm btn-open-assets"
                             th:attr="data-version-code=${v.versionCode}"
-                            th:text="${filesByVersion != null && filesByVersion[v.versionCode] != null ? 'Voir (' + #lists.size(filesByVersion[v.versionCode]) + ')' : 'Voir (0)'}">
-                        Voir (0)
+                            th:text="${filesByVersion != null && filesByVersion[v.versionCode] != null ? #messages.msg('assets.view', #lists.size(filesByVersion[v.versionCode])) : #messages.msg('assets.view', 0)}">
+                        View (0)
                     </button>
                     <div class="asset-source-list" th:id="'assets-data-' + ${v.versionCode}" style="display:none;">
                         <a class="asset-item-link"
@@ -179,25 +186,26 @@
                     <div class="actions">
                         <button type="button"
                                 class="btn btn-secondary btn-edit-version"
-                                th:attr="data-id=${v.id},data-version-code=${v.versionCode},data-content-code=${v.contentCode}">
-                            Modifier
+                                th:attr="data-id=${v.id},data-version-code=${v.versionCode},data-content-code=${v.contentCode}"
+                                th:text="#{btn.edit}">
+                            Edit
                         </button>
 
                         <form class="inline-form" th:action="@{/admin/versions/{id}/toggle-active(id=${v.id})}" method="post">
                             <button type="submit"
                                     class="btn btn-secondary"
-                                    th:text="${v.status == 'ACTIVE'} ? 'Désactiver' : 'Activer'">
-                                Désactiver
+                                    th:text="${v.status == 'ACTIVE'} ? #{btn.toggle.active} : #{btn.toggle.inactive}">
+                                Disable
                             </button>
                         </form>
 
                         <form class="inline-form" th:action="@{/admin/versions/{id}/sync(id=${v.id})}" method="post">
-                            <button type="submit" class="btn btn-secondary">Synchroniser</button>
+                            <button type="submit" class="btn btn-secondary" th:text="#{btn.sync}">Sync</button>
                         </form>
 
                         <form class="inline-form" th:action="@{/admin/versions/{id}/delete(id=${v.id})}" method="post"
-                              data-confirm="Supprimer définitivement cette version et ses assets en cache ?">
-                            <button type="submit" class="btn btn-danger">Supprimer</button>
+                              th:attr="data-confirm=#{confirm.delete.version}">
+                            <button type="submit" class="btn btn-danger" th:text="#{btn.delete}">Delete</button>
                         </form>
                     </div>
                 </td>
@@ -211,26 +219,29 @@
     <div class="modal-backdrop" th:id="'edit-modal-' + ${v.id}" style="display:none;">
         <div class="modal-card" role="dialog" aria-modal="true">
             <div class="modal-header">
-                <h2 class="panel-title">Modifier la version <span th:text="${v.versionCode}"></span></h2>
-                <button type="button" class="btn btn-secondary btn-sm btn-close-edit" aria-label="Fermer">✕</button>
+                <h2 class="panel-title" th:text="#{modal.edit.title(${v.versionCode})}">Edit version</h2>
+                <button type="button" class="btn btn-secondary btn-sm btn-close-edit"
+                        th:attr="aria-label=#{common.close}">✕</button>
             </div>
             <form th:action="@{/admin/versions/update}" method="post">
                 <input type="hidden" name="id" th:value="${v.id}">
                 <div class="field mb-3">
-                    <label>Code version</label>
+                    <label th:text="#{modal.code.label}">Version Code</label>
                     <input type="text" name="versionCode" th:value="${v.versionCode}" required>
                 </div>
                 <div class="field mb-3">
-                    <label>Code contenu Nodify</label>
-                    <input type="text" name="contentCode" th:value="${v.contentCode}" placeholder="config-v1-0-0">
+                    <label th:text="#{modal.content.code.label}">Nodify Content Code</label>
+                    <input type="text" name="contentCode" th:value="${v.contentCode}"
+                           th:placeholder="#{modal.content.code.placeholder}">
                 </div>
                 <div class="field mb-3">
-                    <label>Configuration résolue</label>
-                    <pre class="code-pill" style="display:block;white-space:pre-wrap;" th:text="${v.assetCodes != null ? v.assetCodes.toString() : '{}'}"></pre>
+                    <label th:text="#{modal.resolved.config.label}">Resolved Configuration</label>
+                    <pre class="code-pill" style="display:block;white-space:pre-wrap;"
+                         th:text="${v.assetCodes != null ? v.assetCodes.toString() : '{}'}"></pre>
                 </div>
                 <div class="modal-actions">
-                    <button type="button" class="btn btn-secondary btn-close-edit">Annuler</button>
-                    <button type="submit" class="btn btn-primary">Enregistrer &amp; Resynchroniser</button>
+                    <button type="button" class="btn btn-secondary btn-close-edit" th:text="#{common.cancel}">Cancel</button>
+                    <button type="submit" class="btn btn-primary" th:text="#{modal.edit.submit}">Save &amp; Resynchronize</button>
                 </div>
             </form>
         </div>
@@ -240,8 +251,9 @@
 <div id="assetsModal" class="modal-backdrop" style="display:none;">
     <div class="modal-card modal-card-assets" role="dialog" aria-modal="true" aria-labelledby="assetsModalTitle">
         <div class="modal-header">
-            <h2 id="assetsModalTitle" class="panel-title">Assets de la version</h2>
-            <button type="button" id="closeAssetsModal" class="btn btn-secondary btn-sm" aria-label="Fermer">✕</button>
+            <h2 id="assetsModalTitle" class="panel-title" th:text="#{assets.modal.title('')}">Assets of version</h2>
+            <button type="button" id="closeAssetsModal" class="btn btn-secondary btn-sm"
+                    th:attr="aria-label=#{common.close}">✕</button>
         </div>
         <div id="assetsModalBody" class="modal-body-scroll"></div>
     </div>

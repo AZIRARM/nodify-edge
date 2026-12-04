@@ -51,7 +51,6 @@ public class AssetSyncHandler {
     private final AppVersionRepository versionRepository;
     private final AssetCacheRepository assetCacheRepository;
     private final NodifyClient nodifyClient;
-    private final TraefikConfigHandler traefikConfigHandler;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
@@ -104,7 +103,6 @@ public class AssetSyncHandler {
         log.info("Deleting version id={} code={}", version.getId(), version.getVersionCode());
         assetCacheRepository.deleteByVersionCode(version.getVersionCode());
         versionRepository.delete(version);
-        triggerTraefikUpdateSafely(version.getVersionCode());
     }
 
     public void fetchConfigFromNodify(AppVersion version) {
@@ -216,7 +214,6 @@ public class AssetSyncHandler {
         Map<String, List<String>> codes = version.getAssetCodes();
         if (codes == null || codes.isEmpty()) {
             log.warn("No asset codes defined for version {}", version.getVersionCode());
-            triggerTraefikUpdateSafely(version.getVersionCode());
             return;
         }
 
@@ -247,20 +244,8 @@ public class AssetSyncHandler {
         versionRepository.save(version);
         log.info("Asset sync completed for version: {} (total={} succeeded={} failed={})",
                 version.getVersionCode(), totalItems, succeeded, failed);
-
-        // Trigger Traefik configuration update without blocking asset sync if Traefik is absent
-        triggerTraefikUpdateSafely(version.getVersionCode());
     }
 
-    private void triggerTraefikUpdateSafely(String versionCode) {
-        try {
-            log.info("Triggering non-blocking Traefik update for version {}", versionCode);
-            traefikConfigHandler.updateConfigurationSafely();
-        } catch (Exception e) {
-            log.warn("Non-blocking Traefik update skipped/failed after sync for version {}: {}",
-                    versionCode, e.getMessage());
-        }
-    }
 
     private boolean syncItem(String versionCode, String type, String itemCode) {
         String normalizedType = type != null ? type.toLowerCase(Locale.ROOT) : "";

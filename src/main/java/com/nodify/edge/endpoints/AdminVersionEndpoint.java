@@ -13,12 +13,11 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseBody;
 
 import com.nodify.edge.handlers.AssetSyncHandler;
-import com.nodify.edge.handlers.TraefikConfigHandler;
 import com.nodify.edge.models.AppVersion;
 import com.nodify.edge.models.AssetCache;
-import com.nodify.edge.models.GlobalStatsDto;
 import com.nodify.edge.repositories.AppVersionRepository;
 import com.nodify.edge.repositories.AssetAccessLogRepository;
 import com.nodify.edge.repositories.AssetCacheRepository;
@@ -38,7 +37,6 @@ public class AdminVersionEndpoint {
     private final AssetCacheRepository assetCacheRepository;
     private final AssetAccessLogRepository accessLogRepository;
     private final AssetSyncHandler assetSyncService;
-    private final TraefikConfigHandler traefikService;
 
     @GetMapping
     public String listVersions(Model model) {
@@ -62,16 +60,38 @@ public class AdminVersionEndpoint {
         return "versions/list";
     }
 
+    @GetMapping("/stats")
+    @ResponseBody
+    public Map<String, Object> statsJson() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime last24h = now.minusHours(24);
+        LocalDateTime last7d = now.minusDays(7);
+
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("totalRequests", accessLogRepository.count());
+        stats.put("totalBytes", accessLogRepository.sumFileSize());
+        stats.put("activeVersionsCount", versionRepository.findByStatus("ACTIVE").size());
+        stats.put("requests24h", accessLogRepository.countByCreatedAtAfter(last24h));
+        stats.put("requests7d", accessLogRepository.countByCreatedAtAfter(last7d));
+        stats.put("bytes24h", accessLogRepository.sumFileSizeSince(last24h));
+        stats.put("bytes7d", accessLogRepository.sumFileSizeSince(last7d));
+        stats.put("clientCounts", toMap(accessLogRepository.countGroupedByClientType()));
+        stats.put("versionCounts", toMap(accessLogRepository.countGroupedByVersion()));
+        stats.put("topAssets", toMap(accessLogRepository.topAssetPaths(PageRequest.of(0, 10))));
+        stats.put("topReferers", toMap(accessLogRepository.topReferers(PageRequest.of(0, 10))));
+        return stats;
+    }
+
     private void populateStats(Model model) {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime last24h = now.minusHours(24);
         LocalDateTime last7d = now.minusDays(7);
 
-        long totalRequests = accessLogRepository.count();
-        long totalBytes = accessLogRepository.sumFileSize();
-        long activeVersions = versionRepository.findByStatus("ACTIVE").size();
-
-        model.addAttribute("stats", new GlobalStatsDto(totalRequests, totalBytes, activeVersions));
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("totalRequests", accessLogRepository.count());
+        stats.put("totalBandwidthFormatted", accessLogRepository.sumFileSize());
+        stats.put("activeVersionsCount", versionRepository.findByStatus("ACTIVE").size());
+        model.addAttribute("stats", stats);
         model.addAttribute("requests24h", accessLogRepository.countByCreatedAtAfter(last24h));
         model.addAttribute("requests7d", accessLogRepository.countByCreatedAtAfter(last7d));
         model.addAttribute("bytes24h", accessLogRepository.sumFileSizeSince(last24h));
@@ -115,7 +135,6 @@ public class AdminVersionEndpoint {
     public String deleteVersion(@PathVariable Long id) {
         try {
             assetSyncService.deleteVersion(id);
-            traefikService.updateConfiguration();
         } catch (Exception e) {
             log.error("Failed to delete version id={}: {}", id, e.getMessage());
         }
@@ -136,13 +155,6 @@ public class AdminVersionEndpoint {
         assetSyncService.fetchConfigFromNodify(version);
         versionRepository.save(version);
         assetSyncService.downloadAndCacheAssets(version);
-        return "redirect:/admin/versions";
-    }
-
-    @PostMapping("/traefik/update")
-    public String pushTraefikConfiguration() {
-        log.info("Pushing exposure configuration to Traefik");
-        traefikService.updateConfiguration();
         return "redirect:/admin/versions";
     }
 

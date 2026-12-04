@@ -13,7 +13,7 @@ public class WebFluxI18nConfig {
     @Bean
     public LocaleContextResolver localeContextResolver() {
         AcceptHeaderLocaleContextResolver resolver = new AcceptHeaderLocaleContextResolver();
-        resolver.setDefaultLocale(Locale.FRENCH);
+        resolver.setDefaultLocale(Locale.ENGLISH);
         return resolver;
     }
 }   

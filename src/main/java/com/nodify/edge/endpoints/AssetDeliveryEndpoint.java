@@ -2,6 +2,7 @@ package com.nodify.edge.endpoints;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import org.springframework.http.CacheControl;
@@ -15,8 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 
 import com.nodify.edge.models.AppVersion;
+import com.nodify.edge.models.AssetAccessLog;
 import com.nodify.edge.models.AssetCache;
 import com.nodify.edge.repositories.AppVersionRepository;
+import com.nodify.edge.repositories.AssetAccessLogRepository;
 import com.nodify.edge.repositories.AssetCacheRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -32,6 +35,7 @@ public class AssetDeliveryEndpoint {
 
     private final AppVersionRepository appVersionRepository;
     private final AssetCacheRepository assetCacheRepository;
+    private final AssetAccessLogRepository accessLogRepository;
 
     @GetMapping("/{versionCode}/**")
     public Mono<ResponseEntity<byte[]>> getAsset(
@@ -46,7 +50,6 @@ public class AssetDeliveryEndpoint {
         String relativePath = URLDecoder.decode(rawRelativePath, StandardCharsets.UTF_8);
 
         return Mono.fromCallable(() -> {
-            // Reject access with 404 if the version is missing or not active
             Optional<AppVersion> versionOpt = appVersionRepository.findByVersionCode(versionCode);
             if (versionOpt.isEmpty() || !"ACTIVE".equalsIgnoreCase(versionOpt.get().getStatus())) {
                 log.warn("Blocking asset request for inactive or missing versionCode={} path={}",
@@ -56,8 +59,49 @@ public class AssetDeliveryEndpoint {
             return assetCacheRepository.findByVersionCodeAndRelativePath(versionCode, relativePath);
         })
                 .subscribeOn(Schedulers.boundedElastic())
-                .map(opt -> opt.map(this::toResponseEntity)
-                        .orElseGet(() -> ResponseEntity.notFound().build()));
+                .flatMap(opt -> {
+                    if (opt.isEmpty()) {
+                        return Mono.just(ResponseEntity.notFound().build());
+                    }
+                    AssetCache asset = opt.get();
+                    return Mono.fromCallable(() -> {
+                                AssetAccessLog logEntry = new AssetAccessLog();
+                                logEntry.setVersionCode(versionCode);
+                                logEntry.setAssetPath(relativePath);
+                                logEntry.setFileSize((long) (asset.getContent() != null ? asset.getContent().length : 0));
+                                logEntry.setClientType(detectClientType(exchange));
+                                logEntry.setClientIp(clientIp(exchange));
+                                logEntry.setReferer(exchange.getRequest().getHeaders().getFirst(HttpHeaders.REFERER));
+                                logEntry.setCreatedAt(LocalDateTime.now());
+                                return accessLogRepository.save(logEntry);
+                            })
+                            .subscribeOn(Schedulers.boundedElastic())
+                            .onErrorResume(e -> {
+                                log.warn("Failed to persist access log for {} {}: {}",
+                                        versionCode, relativePath, e.getMessage());
+                                return Mono.empty();
+                            })
+                            .thenReturn(toResponseEntity(asset));
+                });
+    }
+
+    private String detectClientType(ServerWebExchange exchange) {
+        String ua = exchange.getRequest().getHeaders().getFirst(HttpHeaders.USER_AGENT);
+        if (ua == null) return "UNKNOWN";
+        String lower = ua.toLowerCase();
+        if (lower.contains("bot") || lower.contains("crawler") || lower.contains("spider")) return "BOT";
+        if (lower.contains("mobile") || lower.contains("android") || lower.contains("iphone")) return "MOBILE";
+        return "BROWSER";
+    }
+
+    private String clientIp(ServerWebExchange exchange) {
+        String forwarded = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return exchange.getRequest().getRemoteAddress() != null
+                ? exchange.getRequest().getRemoteAddress().getAddress().getHostAddress()
+                : null;
     }
 
     private ResponseEntity<byte[]> toResponseEntity(AssetCache asset) {

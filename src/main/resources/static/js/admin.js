@@ -2,6 +2,8 @@ document.addEventListener("DOMContentLoaded", () => {
     initEditVersionModal();
     initAssetsModal();
     initConfirmForms();
+    initStatsPolling();
+    initVersionSearch();
 });
 
 function openModalElement(modal) {
@@ -38,6 +40,25 @@ function initConfirmForms() {
             event.preventDefault();
         }
     });
+}
+
+function initVersionSearch() {
+    const input = document.getElementById("versionSearch");
+    const table = document.getElementById("versionsTable");
+    if (!input || !table) return;
+
+    const rows = Array.from(table.querySelectorAll("tbody tr.version-row"));
+
+    const applyFilter = () => {
+        const term = input.value.trim().toLowerCase();
+        rows.forEach((row) => {
+            const text = row.textContent.toLowerCase();
+            row.style.display = text.includes(term) ? "" : "none";
+        });
+    };
+
+    input.addEventListener("input", applyFilter);
+    input.addEventListener("search", applyFilter);
 }
 
 function initEditVersionModal() {
@@ -101,4 +122,73 @@ function initAssetsModal() {
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && modal.classList.contains("is-open")) closeModal();
     });
+}
+
+function initStatsPolling() {
+    const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+    };
+
+    const renderMap = (tbodyId, map) => {
+        const tbody = document.getElementById(tbodyId);
+        if (!tbody) return;
+        tbody.innerHTML = "";
+        const entries = map ? Object.entries(map) : [];
+        if (entries.length === 0) {
+            const tr = document.createElement("tr");
+            const td = document.createElement("td");
+            td.colSpan = 2;
+            td.className = "empty-state";
+            td.textContent = "Aucune donnée";
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+            return;
+        }
+        entries.forEach(([key, value]) => {
+            const tr = document.createElement("tr");
+            const tdKey = document.createElement("td");
+            tdKey.textContent = key;
+            if (tbodyId === "stats-topAssets" || tbodyId === "stats-topReferers") {
+                tdKey.className = "break-all";
+            }
+            const tdVal = document.createElement("td");
+            tdVal.className = "text-right";
+            tdVal.textContent = value;
+            tr.appendChild(tdKey);
+            tr.appendChild(tdVal);
+            tbody.appendChild(tr);
+        });
+    };
+
+    const refresh = async () => {
+        try {
+            const res = await fetch("/admin/versions/stats", {
+                headers: { "Accept": "application/json" },
+                cache: "no-store"
+            });
+            if (!res.ok) return;
+            const s = await res.json();
+            setText("stat-totalRequests", s.totalRequests ?? 0);
+            setText("stat-totalBytes", s.totalBytes ?? 0);
+            setText("stat-activeVersionsCount", s.activeVersionsCount ?? 0);
+            setText("stat-requests24h", s.requests24h ?? 0);
+            setText("stat-bytes24h", (s.bytes24h ?? 0) + " o");
+            setText("stat-requests7d", s.requests7d ?? 0);
+            setText("stat-bytes7d", (s.bytes7d ?? 0) + " o");
+            renderMap("stats-clientCounts", s.clientCounts);
+            renderMap("stats-versionCounts", s.versionCounts);
+            renderMap("stats-topAssets", s.topAssets);
+            renderMap("stats-topReferers", s.topReferers);
+        } catch (e) {
+            // silencieux
+        }
+    };
+
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refresh();
+    });
+    window.addEventListener("beforeunload", () => clearInterval(timer));
 }

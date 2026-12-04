@@ -6,9 +6,9 @@ spring:
     name: nodify-edge
 
   datasource:
-    url: jdbc:postgresql://localhost:5433/b0zg001?currentSchema=edge
-    username: postgres
-    password: postgres
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:b0zg001}?currentSchema=edge
+    username: ${DB_USER:postgres}
+    password: ${DB_PASS:postgres}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -37,7 +37,8 @@ spring:
     locale: fr
 
 nodify:
-  url: ${NODIFY_URL:https://nodify-api.azirar.ovh}
+  # Utilisation des variables d'environnement avec valeurs par défaut
+  url: ${NODIFY_API_URL:https://nodify-api.azirar.ovh}
   insecure-ssl: ${NODIFY_INSECURE_SSL:true}
   sync-rate-ms: ${NODIFY_SYNC_RATE_MS:1800000}
 

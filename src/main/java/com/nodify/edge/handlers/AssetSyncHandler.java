@@ -39,7 +39,6 @@ import retrofit2.Response;
 @RequiredArgsConstructor
 public class AssetSyncHandler {
 
-    // Binary asset categories fetched via /contents/code/{code}/file
     private static final Set<String> BINARY_TYPES = Set.of(
             "media", "medias", "image", "images", "picture", "pictures",
             "son", "audio", "sound", "font", "fonts", "file", "files", "video", "videos"
@@ -116,7 +115,6 @@ public class AssetSyncHandler {
         }
 
         try {
-            // Fetch main configuration with payloadOnly=true
             Call<ResponseBody> call = nodifyClient.getContentPayload(codeToFetch, true, "NodifyEdge/1.0");
             log.info("Requesting config payload: url={} payloadOnly=true version={}",
                     call.request().url(), version.getVersionCode());
@@ -139,14 +137,18 @@ public class AssetSyncHandler {
                 root = parseJsonOrTextNode(root.asText());
             }
 
+            // --- 1. Extraction des Assets ---
             JsonNode assetsNode = root.has("assetCodes") && root.get("assetCodes").isObject()
                     ? root.get("assetCodes")
-                    : root;
+                    : (root.has("assets") && root.get("assets").isObject() ? root.get("assets") : root);
 
             Map<String, List<String>> parsedAssetCodes = new LinkedHashMap<>();
             if (assetsNode.isObject()) {
                 assetsNode.fields().forEachRemaining(entry -> {
-                    if (entry.getValue().isArray()) {
+                    // On ignore "securityConfig" et "security" car ce ne sont pas des assets
+                    if (!"securityConfig".equalsIgnoreCase(entry.getKey()) && 
+                        !"security".equalsIgnoreCase(entry.getKey()) && 
+                        entry.getValue().isArray()) {
                         List<String> codes = new ArrayList<>();
                         entry.getValue().forEach(item -> {
                             if (item.isTextual()) {
@@ -160,14 +162,38 @@ public class AssetSyncHandler {
                 });
             }
 
-            log.info("Parsed asset categories for version {}: {}",
-                    version.getVersionCode(), parsedAssetCodes.keySet());
-            parsedAssetCodes.forEach((k, v) ->
-                    log.info("  category='{}' count={} codes={}", k, v.size(), v));
-
             if (!parsedAssetCodes.isEmpty()) {
                 version.setAssetCodes(parsedAssetCodes);
+                log.info("Parsed asset categories for version {}: {}", version.getVersionCode(), parsedAssetCodes.keySet());
+            } else {
+                log.warn("No assetCodes found in config for version {}", version.getVersionCode());
             }
+
+            // --- 2. Extraction de la Sécurité ---
+            JsonNode secNode = null;
+            if (root.has("securityConfig")) {
+                secNode = root.get("securityConfig");
+            } else if (root.has("security")) {
+                secNode = root.get("security");
+            }
+
+            if (secNode != null && secNode.isObject()) {
+                String type = secNode.has("type") ? secNode.get("type").asText().trim() : "basic";
+                version.setSecurityType(type);
+                version.setSecurityConfig(objectMapper.writeValueAsString(secNode));
+                log.info(">>> SECURITY SAVED for version {}: type={}, config={}", 
+                        version.getVersionCode(), type, version.getSecurityConfig());
+            } else if (secNode != null && secNode.isTextual()) {
+                version.setSecurityType("basic");
+                version.setSecurityConfig(secNode.asText());
+                log.info(">>> SECURITY SAVED (text) for version {}: {}", version.getVersionCode(), secNode.asText());
+            } else {
+                // Si aucune sécurité, on nettoie
+                version.setSecurityType(null);
+                version.setSecurityConfig(null);
+                log.info(">>> NO SECURITY CONFIG found for version {}", version.getVersionCode());
+            }
+
         } catch (Exception e) {
             log.error("Failed to fetch configuration from Nodify API for code '{}': {}",
                     codeToFetch, e.getMessage(), e);
@@ -192,6 +218,8 @@ public class AssetSyncHandler {
                 .contentCode(source.getContentCode())
                 .status("DRAFT")
                 .assetCodes(clonedCodes)
+                .securityType(source.getSecurityType())
+                .securityConfig(source.getSecurityConfig())
                 .exposed(false)
                 .build();
 
@@ -246,7 +274,6 @@ public class AssetSyncHandler {
                 version.getVersionCode(), totalItems, succeeded, failed);
     }
 
-
     private boolean syncItem(String versionCode, String type, String itemCode) {
         String normalizedType = type != null ? type.toLowerCase(Locale.ROOT) : "";
         boolean isBinary = BINARY_TYPES.contains(normalizedType);
@@ -254,7 +281,6 @@ public class AssetSyncHandler {
         log.info("Syncing item: version={} type='{}' normalizedType='{}' code='{}' mode={}",
                 versionCode, type, normalizedType, itemCode, isBinary ? "BINARY(/file)" : "CONTENT(payloadOnly=true)");
 
-        // Route binary assets to /file, and non-binary items to payloadOnly=true
         if (isBinary) {
             return syncBinaryFile(versionCode, type, itemCode);
         } else {
@@ -330,7 +356,6 @@ public class AssetSyncHandler {
         String contentTypeHeader = resolveTextContentType(type, true);
 
         try {
-            // Fetch content payload with payloadOnly=true for non-binary items
             Call<ResponseBody> call = nodifyClient.getContentPayload(itemCode, true, "NodifyEdge/1.0");
             log.info("Calling content endpoint: url={}", call.request().url());
             Response<ResponseBody> response = call.execute();
@@ -400,7 +425,6 @@ public class AssetSyncHandler {
         try {
             return objectMapper.readTree(trimmed);
         } catch (Exception ignored) {
-            // Raw HTML, CSS, JS, or plain text (such as "AAAA") is preserved as a text node
             return objectMapper.getNodeFactory().textNode(rawBody);
         }
     }

@@ -63,7 +63,7 @@ public class AppVersion {
     @Column(length = 50)
     private String securityType;
 
-    @Column(length = 500)
+    @Column(columnDefinition = "TEXT")
     private String securityConfig;
 
     @JdbcTypeCode(SqlTypes.JSON)

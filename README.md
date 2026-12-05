@@ -124,6 +124,7 @@ Instead of coupling every resource to an application deployment, developers can 
 - MIME type handling.
 - Active-version validation.
 - Cached resource delivery.
+- Per-version security enforcement (API Key, Basic Auth, JWT).
 
 ### Version Management
 
@@ -511,8 +512,8 @@ Each version is identified by a unique `versionCode`.
 | `envVars` | JSON environment variables |
 | `exposed` | Exposure-related metadata |
 | `exposureDomain` | Exposure domain metadata |
-| `securityType` | Security configuration metadata |
-| `securityConfig` | Additional security metadata |
+| `securityType` | Security configuration metadata (`api-key`, `basic`, `jwt`) |
+| `securityConfig` | Additional security metadata (JSON format) |
 | `lastSyncedAt` | Last synchronization timestamp |
 | `createdAt` | Creation timestamp |
 | `updatedAt` | Last update timestamp |
@@ -543,7 +544,7 @@ The administration interface supports:
 
 Version duplication allows you to create a new version based on an existing one.
 
-The duplication workflow copies the asset configuration and relevant environment settings.
+The duplication workflow copies the asset configuration, security configuration, and relevant environment settings.
 
 The new version starts in `DRAFT` status.
 
@@ -661,15 +662,15 @@ Asset synchronization is handled by `AssetSyncHandler`.
 When a version is created:
 
 1. The version is saved.
-2. Nodify configuration is retrieved.
-3. Asset categories are extracted.
+2. Nodify configuration is retrieved (including security settings).
+3. Asset categories and security settings are extracted.
 4. Resources are downloaded.
 5. Assets are stored in the database.
 6. Synchronization timestamps are updated.
 
 ### Manual synchronization
 
-Administrators can trigger synchronization from the versions interface.
+Administrators can trigger synchronization from the versions interface. This also re-fetches the security configuration from Nodify.
 
 ### Automatic synchronization
 
@@ -681,12 +682,13 @@ Current interval:
 30 minutes
 ```
 
-The scheduler processes stored versions.
+The scheduler processes stored versions, re-fetches configuration (including security), and downloads assets.
 
 ### Synchronization behavior
 
 - Existing resources are updated using their version and relative path.
 - New resources are inserted into the cache.
+- Security configuration is updated in the database (in `securityType` and `securityConfig`).
 - Binary files are downloaded through Nodify's file endpoint.
 - Text resources are retrieved through the payload endpoint.
 - Synchronization results are logged.
@@ -730,11 +732,12 @@ The exact filename and extension depend on the resource metadata returned by Nod
 
 | Condition | Response |
 |---|---|
-| Active version and existing asset | `200 OK` |
+| Active version, existing asset, valid security | `200 OK` |
 | Unknown version | `404 Not Found` |
 | Draft version | `404 Not Found` |
 | Disabled version | `404 Not Found` |
 | Missing asset | `404 Not Found` |
+| Invalid or missing credentials (when security is enabled) | `404 Not Found` |
 
 The endpoint returns stored resource bytes and the corresponding content type.
 
@@ -856,7 +859,6 @@ Features:
 - Synchronize resources.
 - Publish versions.
 - Disable versions.
-- Duplicate versions.
 - Delete versions.
 
 ### Statistics Dashboard
@@ -864,10 +866,10 @@ Features:
 Available at:
 
 ```text
-/admin/stats
+/admin/versions
 ```
 
-The dashboard provides:
+The dashboard (integrated into the version list) provides:
 
 - Total asset requests.
 - Total transferred bytes.
@@ -878,7 +880,6 @@ The dashboard provides:
 - Version usage statistics.
 - Top requested assets.
 - Top referers.
-- Recent access logs.
 
 ### Asset Access Tracking
 
@@ -959,27 +960,229 @@ PostgreSQL is the intended production database.
 
 ## Security & Production Considerations
 
-Nodify Edge integrates with Nodify through its public HTTP API.
+Nodify Edge provides **per-version security enforcement** directly on the asset delivery endpoint. This means you can protect assets on a per-version basis independently of any upstream reverse proxy (Nginx, Traefik, etc.).
 
-No authentication token is required for this integration.
+### Security Configuration
+
+The security settings are defined in the Nodify configuration JSON under the `securityConfig` key. During synchronization, Nodify Edge extracts this object, stores the security type in `securityType`, and serializes the whole object into `securityConfig` (as a JSON string) in the database.
+
+If `securityConfig` is absent, empty, or if `securityType` is null/blank, **assets are publicly accessible** (no authentication required).
+
+**Example Nodify configuration:**
+```json
+{
+  "json": [
+    "JSON-NODIFY_EDGE-1796226462878"
+  ],
+  "script": [
+    "SCRIPT-NODIFY_EDGE-1796226452815"
+  ],
+  "securityConfig": {
+    "type": "api-key",
+    "api-key": "my-super-secret-key"
+  }
+}
+```
+
+### Supported Security Types
+
+Nodify Edge supports three authentication mechanisms, determined by the `type` field in the `securityConfig` object:
+
+| Type | Description | Expected HTTP Header |
+|---|---|---|
+| `api-key` | Shared secret validation. | `X-API-Key: <your-key>` |
+| `basic` | HTTP Basic Authentication (username + password). | `Authorization: Basic <base64(user:password)>` |
+| `jwt` | JSON Web Token validation (HMAC-SHA256). | `Authorization: Bearer <token>` |
+
+**If multiple credentials are provided in the JSON (e.g., both `api-key` and `user`/`pwd`), `Nodify Edge` prioritizes them in the following order:** `jwt` > `api-key` > `basic`.
+
+---
+
+### 1. API Key Authentication
+
+**Configuration:**
+```json
+{
+  "securityConfig": {
+    "type": "api-key",
+    "api-key": "my-super-secret-key"
+  }
+}
+```
+
+**Usage:**
+```bash
+curl -H "X-API-Key: my-super-secret-key" https://edge.example.com/assets/v1/json/data.json
+```
+
+**How it works:** The endpoint compares the `X-API-Key` header value with the `api-key` value from the configuration using an exact string match.
+
+---
+
+### 2. Basic Authentication
+
+**Configuration:**
+```json
+{
+  "securityConfig": {
+    "type": "basic",
+    "user": "admin",
+    "pwd": "secret123"
+  }
+}
+```
+
+**Usage:**
+```bash
+curl -u admin:secret123 https://edge.example.com/assets/v1/json/data.json
+```
+
+**How it works:** The endpoint decodes the `Authorization: Basic <base64>` header, splits it into username and password, and compares them with the configuration.
+
+---
+
+### 3. JWT Authentication (JSON Web Token)
+
+**Configuration:**
+```json
+{
+  "securityConfig": {
+    "type": "jwt",
+    "secret": "my-jwt-secret-key",
+    "issuer": "nodify"
+  }
+}
+```
+
+**Usage:**
+```bash
+curl -H "Authorization: Bearer <your-jwt-token>" https://edge.example.com/assets/v1/json/data.json
+```
+
+**How it works:** The endpoint expects a Bearer token, splits it into header/payload/signature, and validates it natively using HMAC-SHA256 (no external library required).
+- **Algorithm:** Only `HS256` is accepted (symmetric HMAC).
+- **Signature:** Computed using the `secret` from the configuration.
+- **Expiration (`exp`):** Rejected if the current time is past the `exp` claim.
+- **Not Before (`nbf`):** Rejected if the current time is before the `nbf` claim.
+- **Issuer (`iss`):** If `issuer` is defined in the config, the token's `iss` claim must match it exactly.
+
+#### How to generate a valid JWT for testing
+
+You can generate a valid JWT token using Node.js, a shell command, or any online tool (like jwt.io).
+
+**Option A: Using Node.js (easiest)**
+```bash
+node -e "
+const crypto = require('crypto');
+const secret = 'my-jwt-secret-key';
+const issuer = 'nodify';
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const now = Math.floor(Date.now() / 1000);
+const header = b64({ alg: 'HS256', typ: 'JWT' });
+const payload = b64({ sub: 'test', iss: issuer, iat: now, exp: now + 3600 });
+const sig = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest('base64url');
+console.log(header + '.' + payload + '.' + sig);
+"
+```
+
+**Option B: Using OpenSSL (Bash)**
+```bash
+HEADER=$(echo -n '{"alg":"HS256","typ":"JWT"}' | base64 -w0 | tr '+/' '-_' | tr -d '=')
+PAYLOAD=$(echo -n '{"sub":"test","iss":"nodify","exp":1900000000}' | base64 -w0 | tr '+/' '-_' | tr -d '=')
+SIGNATURE=$(echo -n "$HEADER.$PAYLOAD" | openssl dgst -sha256 -hmac "my-jwt-secret-key" -binary | base64 -w0 | tr '+/' '-_' | tr -d '=')
+echo "$HEADER.$PAYLOAD.$SIGNATURE"
+```
+
+**Option C: Using jwt.io**
+1. Go to [jwt.io](https://jwt.io)
+2. In the **Payload** section, enter:
+   ```json
+   {
+     "sub": "test",
+     "iss": "nodify",
+     "exp": 1900000000
+   }
+   ```
+3. In the **Verify Signature** section, enter your secret (`my-jwt-secret-key`).
+4. Copy the generated token from the left panel.
+
+---
+
+### Behavior Summary
+
+| Scenario | `securityConfig` state | Access Decision |
+|---|---|---|
+| No security configured | `securityType` is null or `securityConfig` is empty | ✅ Free Access |
+| API Key configured | `api-key` is present | ⚠️ Requires valid `X-API-Key` |
+| Basic Auth configured | `user` and `pwd` are present | ⚠️ Requires valid `Authorization: Basic` |
+| JWT configured | `secret` is present (type: `jwt`) | ⚠️ Requires valid `Authorization: Bearer` |
+| Malformed JSON | `securityConfig` has invalid JSON | ❌ Access Denied (`404`) |
+| Missing credentials | Security is active, but no headers sent | ❌ Access Denied (`404`) |
+| Invalid credentials | Wrong key, password, or expired JWT | ❌ Access Denied (`404`) |
+
+*Note: The endpoint returns `404 Not Found` for both missing assets and unauthorized requests. This "Security by Obscurity" prevents attackers from probing your infrastructure to discover whether a file exists or if the credentials were wrong.*
+
+---
+
+### Reverse Proxy Configuration (Nginx)
+
+When Nodify Edge is behind a reverse proxy like Nginx (for TLS termination and routing), you **must ensure that the proxy forwards the necessary headers** without intercepting them.
+Here is a production-ready Nginx configuration that routes `/assets/` to Nodify Edge and protects `/admin/` with Nginx native Basic Auth:
+
+```nginx
+server {
+    listen 80;
+    server_name _;
+
+    # Redirect root to admin
+    location / {
+        return 302 /admin/versions;
+    }
+
+    # Public CSS & JS for the admin panel
+    location ~ ^/(css|js)/ {
+        proxy_pass http://nodify-edge:1080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Asset delivery - Nodify Edge handles per-version security internally
+    location /assets/ {
+        proxy_pass http://nodify-edge:1080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Important: Forward auth headers explicitly
+        proxy_set_header X-API-Key $http_x_api_key;
+        proxy_set_header Authorization $http_authorization;
+    }
+
+    # Admin interface - Protected by Nginx globally
+    location /admin/ {
+        auth_basic "Acces Restreint";
+        auth_basic_user_file /etc/nginx/.htpasswd;
+        proxy_pass http://nodify-edge:1080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+---
 
 ### Network Security
 
 For production deployments:
 
-- Use HTTPS.
-- Protect the administration interface.
-- Restrict database access.
-- Use a trusted reverse proxy.
+- Always use HTTPS for external traffic.
+- Restrict database access to the Nodify Edge application only.
+- Use a trusted reverse proxy (Nginx, Traefik) for TLS termination.
 - Apply network-level access controls where appropriate.
-
-### Asset Access
-
-The current delivery endpoint does not implement user-level authentication.
-
-Only the version's `ACTIVE` status is checked before delivering assets.
-
-The version model contains exposure and security-related metadata, but these settings are not currently enforced by the asset delivery endpoint.
 
 ### Data Privacy
 
@@ -1042,7 +1245,6 @@ src/main/java/com/nodify/edge/
 │   └── RetrofitConfig.java
 │
 ├── endpoints/
-│   ├── AdminStatsEndpoint.java
 │   ├── AdminVersionEndpoint.java
 │   ├── AssetDeliveryEndpoint.java
 │   └── HomeEndpoint.java

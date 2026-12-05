@@ -11,6 +11,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -79,4 +82,17 @@ public class AppVersion {
 
     @UpdateTimestamp
     private LocalDateTime updatedAt;
+
+    public String getSecurityTypeLabel() {
+        if (securityConfig == null || securityConfig.isBlank()) {
+            return "None";
+        }
+        try {
+            JsonNode node = new ObjectMapper().readTree(securityConfig);
+            if (node.has("type")) {
+                return node.get("type").asText().toUpperCase();
+            }
+        } catch (Exception ignored) {}
+        return securityType != null ? securityType.toUpperCase() : "Unknown";
+    }
 }

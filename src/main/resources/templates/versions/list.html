@@ -139,6 +139,7 @@
                 <th th:text="#{table.version.code}">Version</th>
                 <th th:text="#{table.content.code}">Content</th>
                 <th th:text="#{table.status}">Status</th>
+                <th th:text="#{table.security}">Security</th>
                 <th th:text="#{table.last.sync}">Last Sync</th>
                 <th th:text="#{table.assets}">Assets</th>
                 <th th:text="#{table.actions}">Actions</th>
@@ -159,6 +160,9 @@
                     <span th:if="${v.status == 'ACTIVE'}" class="status-active" th:text="#{status.active}">Active</span>
                     <span th:unless="${v.status == 'ACTIVE'}" class="status-disabled"
                           th:text="${v.status != null ? v.status : #messages.msg('status.disabled')}">Disabled</span>
+                </td>
+                <td>
+                    <span class="code-pill" th:text="${v.securityTypeLabel}">None</span>
                 </td>
                 <td>
                     <span class="sync-date"
